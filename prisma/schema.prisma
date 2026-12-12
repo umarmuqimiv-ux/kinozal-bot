@@ -1,0 +1,66 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        BigInt   @id
+  username  String?  @db.VarChar(255)
+  firstName String   @db.VarChar(255)
+  joinedAt  DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([joinedAt])
+}
+
+model Movie {
+  id          Int      @id @default(autoincrement())
+  code        Int      @unique
+  fileId      String   @db.VarChar(512)
+  fileType    String   @db.VarChar(32)
+  title       String   @db.VarChar(500)
+  description String   @db.Text
+  genre       String   @db.VarChar(255)
+  year        Int
+  language    String   @db.VarChar(128)
+  quality     String   @db.VarChar(64)
+  views       Int      @default(0)
+  addedAt     DateTime @default(now())
+
+  @@index([views(sort: Desc)])
+  @@index([addedAt(sort: Desc)])
+  @@index([genre])
+  @@index([title])
+}
+
+model Channel {
+  id         Int      @id @default(autoincrement())
+  chatId     String   @unique @db.VarChar(128)
+  title      String   @db.VarChar(255)
+  inviteLink String   @db.VarChar(512)
+  createdAt  DateTime @default(now())
+}
+
+model Admin {
+  userId   BigInt   @id
+  username String?  @db.VarChar(255)
+  addedBy  BigInt?
+  addedAt  DateTime @default(now())
+}
+
+model BannedUser {
+  userId   BigInt   @id
+  reason   String?  @db.Text
+  bannedBy BigInt?
+  bannedAt DateTime @default(now())
+}
+
+model Session {
+  key       String   @id @db.VarChar(255)
+  value     String   @db.Text
+  updatedAt DateTime @updatedAt
+}
