@@ -424,8 +424,8 @@ export const TEXTS = {
 
     draftIntake: {
       backupFailed:
-        `⚠️ Videoni saqlash kanaliga nusxalab bo'lmadi. Hech qanday kino qoralamasi yaratilmagan.\n` +
-        `Bot STORAGE_CHANNEL_ID ko'rsatilgan shaxsiy kanalda admin ekanini tekshiring.`,
+        `⚠️ Sozlangan zaxira kanaliga video nusxalab bo'lmadi. Kino saqlanmadi.\n` +
+        `Zaxira kanalidan foydalanayotgan bo'lsangiz, botning kanalga xabar joylash huquqini tekshiring.`,
       saved: (title: string, code: number) =>
         `✅ <b>Video qabul qilindi va qoralama sifatida saqlandi!</b>\n\n` +
         `🎬 <b>Nomi:</b> ${escapeHtml(title)}\n` +

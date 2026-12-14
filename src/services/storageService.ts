@@ -5,10 +5,8 @@ export async function backupTelegramMessage(
   storageChannelId: string | undefined,
   sourceChatId: number,
   sourceMessageId: number
-): Promise<number> {
-  if (!storageChannelId) {
-    throw new Error('STORAGE_CHANNEL_ID is required before accepting movie or episode uploads.');
-  }
+): Promise<number | null> {
+  if (!storageChannelId) return null;
   const copied = await api.copyMessage(storageChannelId, sourceChatId, sourceMessageId);
   return copied.message_id;
 }

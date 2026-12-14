@@ -139,7 +139,7 @@ export async function createDraftMovieFromBot(params: {
   fileType: 'video' | 'document';
   title: string;
   durationSec?: number;
-  storageMessageId: number;
+  storageMessageId?: number | null;
 }): Promise<Movie> {
   const code = await getNextAvailableCode();
   const durationMinutes =
@@ -150,7 +150,7 @@ export async function createDraftMovieFromBot(params: {
       code,
       fileId: params.fileId,
       fileType: params.fileType,
-      storageMessageId: params.storageMessageId,
+      storageMessageId: params.storageMessageId ?? null,
       title: params.title.slice(0, 500) || `Kino #${code}`,
       description: '',
       genre: 'Boshqa',

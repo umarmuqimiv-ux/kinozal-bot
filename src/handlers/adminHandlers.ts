@@ -70,7 +70,7 @@ adminHandlers.on(['message:video', 'message:document'], async (ctx, next) => {
   }
 
   const title = extractVideoTitle(rawName, msg.caption);
-  let storageMessageId: number;
+  let storageMessageId: number | null;
   try {
     storageMessageId = await backupTelegramMessage(
       ctx.api,

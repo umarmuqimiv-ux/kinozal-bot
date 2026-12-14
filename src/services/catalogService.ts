@@ -100,10 +100,12 @@ export async function createEpisode(input: {
   number: number;
   fileId: string;
   fileType: 'video' | 'document';
-  storageMessageId: number;
+  storageMessageId?: number | null;
   duration?: number | null;
 }) {
-  return prisma.episode.create({ data: input });
+  return prisma.episode.create({
+    data: { ...input, storageMessageId: input.storageMessageId ?? null },
+  });
 }
 
 export async function getAdminEpisode(seasonId: number, number: number) {

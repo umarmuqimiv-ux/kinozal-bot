@@ -296,7 +296,7 @@ export async function addEpisodeConversation(
 
       const fileId = video?.file_id ?? document!.file_id;
       const fileType: 'video' | 'document' = video ? 'video' : 'document';
-      let storageMessageId: number;
+      let storageMessageId: number | null;
       try {
         storageMessageId = await conversation.external((outerCtx) =>
           backupTelegramMessage(

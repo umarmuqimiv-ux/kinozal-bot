@@ -320,7 +320,7 @@ export async function addMovieConversation(
     if (res.cancelled) return;
     if (res.ctx.callbackQuery?.data === 'conv:confirm_yes') {
       await res.ctx.answerCallbackQuery().catch(() => undefined);
-      let storageMessageId: number;
+      let storageMessageId: number | null;
       try {
         storageMessageId = await conversation.external((outerCtx) =>
           backupTelegramMessage(
@@ -440,7 +440,7 @@ export async function editMovieConversation(
       if (msg?.video || msg?.document) {
         const newFileId = msg.video ? msg.video.file_id : msg.document!.file_id;
         const newFileType: 'video' | 'document' = msg.video ? 'video' : 'document';
-        let storageMessageId: number;
+        let storageMessageId: number | null;
         try {
           storageMessageId = await conversation.external((outerCtx) =>
             backupTelegramMessage(
