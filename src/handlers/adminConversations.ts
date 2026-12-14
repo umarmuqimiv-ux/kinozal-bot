@@ -14,11 +14,14 @@ import {
 import {
   banUser,
   isAdmin,
+  isEnvAdmin,
   unbanUser,
 } from '../services/adminService';
 import { getUserStats } from '../services/userService';
 import { runBroadcast } from '../services/broadcastService';
 import { logger } from '../services/logger';
+import { backupTelegramMessage } from '../services/storageService';
+import { getCollectionByName, getSeriesByCode } from '../services/catalogService';
 import {
   buildCancelInlineKeyboard,
   buildConfirmKeyboard,
@@ -37,7 +40,7 @@ import {
 import { TEXTS } from '../texts';
 
 type CancelResult = { cancelled: true };
-type StepResult<T> = CancelResult | { cancelled: false; ctx: T };
+export type StepResult<T> = CancelResult | { cancelled: false; ctx: T };
 
 function isCancelText(text?: string): boolean {
   if (!text) return false;
@@ -45,9 +48,27 @@ function isCancelText(text?: string): boolean {
   return t === '/cancel' || t === TEXTS.buttons.cancel.toLowerCase();
 }
 
-async function waitNextOrCancel(conversation: BotConversation): Promise<StepResult<BaseContext>> {
+export function isAdminPrivateChat(ctx: BaseContext): boolean {
+  return (
+    ctx.chat?.type === 'private' &&
+    ctx.from !== undefined &&
+    isEnvAdmin(BigInt(ctx.from.id), ctx.config.adminIds)
+  );
+}
+
+export async function waitNextOrCancel(
+  conversation: BotConversation
+): Promise<StepResult<BaseContext>> {
   while (true) {
     const ctx = await conversation.wait();
+    if (!isAdminPrivateChat(ctx)) {
+      if (ctx.callbackQuery) {
+        await ctx
+          .answerCallbackQuery({ text: TEXTS.admin.noAccess, show_alert: true })
+          .catch(() => undefined);
+      }
+      continue;
+    }
     if (ctx.callbackQuery?.data === 'conv:cancel') {
       await ctx.answerCallbackQuery().catch(() => undefined);
       await ctx.reply(TEXTS.cancelled, { parse_mode: 'HTML' });
@@ -75,6 +96,8 @@ export async function addMovieConversation(
 
   let fileId = '';
   let fileType: 'video' | 'document' = 'video';
+  let sourceChatId = 0;
+  let sourceMessageId = 0;
 
   while (true) {
     const res = await waitNextOrCancel(conversation);
@@ -84,11 +107,15 @@ export async function addMovieConversation(
     if (msg?.video) {
       fileId = msg.video.file_id;
       fileType = 'video';
+      sourceChatId = msg.chat.id;
+      sourceMessageId = msg.message_id;
       break;
     }
     if (msg?.document) {
       fileId = msg.document.file_id;
       fileType = 'document';
+      sourceChatId = msg.chat.id;
+      sourceMessageId = msg.message_id;
       break;
     }
     await res.ctx.reply(TEXTS.admin.addMovie.invalidVideo, {
@@ -127,8 +154,11 @@ export async function addMovieConversation(
     }
 
     const exists = await conversation.external(async () => {
-      const m = await getMovieByCode(candidate!);
-      return m !== null;
+      const [movie, series] = await Promise.all([
+        getMovieByCode(candidate!),
+        getSeriesByCode(candidate!),
+      ]);
+      return movie !== null || series !== null;
     });
     if (exists) {
       await res.ctx.reply(TEXTS.admin.addMovie.codeAlreadyExists(candidate), {
@@ -290,11 +320,27 @@ export async function addMovieConversation(
     if (res.cancelled) return;
     if (res.ctx.callbackQuery?.data === 'conv:confirm_yes') {
       await res.ctx.answerCallbackQuery().catch(() => undefined);
+      let storageMessageId: number;
+      try {
+        storageMessageId = await conversation.external((outerCtx) =>
+          backupTelegramMessage(
+            outerCtx.api,
+            outerCtx.config.storageChannelId,
+            sourceChatId,
+            sourceMessageId
+          )
+        );
+      } catch (error) {
+        logger.error('Failed to back up movie upload to storage channel', error);
+        await res.ctx.reply(TEXTS.admin.draftIntake.backupFailed, { parse_mode: 'HTML' });
+        return;
+      }
       await conversation.external(() =>
         createMovie({
           code,
           fileId,
           fileType,
+          storageMessageId,
           title,
           description,
           genre,
@@ -366,7 +412,8 @@ export async function editMovieConversation(
     | 'language'
     | 'quality'
     | 'file'
-    | 'code';
+    | 'code'
+    | 'collection';
 
   let selectedField: EditableField | null = null;
   while (true) {
@@ -393,8 +440,27 @@ export async function editMovieConversation(
       if (msg?.video || msg?.document) {
         const newFileId = msg.video ? msg.video.file_id : msg.document!.file_id;
         const newFileType: 'video' | 'document' = msg.video ? 'video' : 'document';
+        let storageMessageId: number;
+        try {
+          storageMessageId = await conversation.external((outerCtx) =>
+            backupTelegramMessage(
+              outerCtx.api,
+              outerCtx.config.storageChannelId,
+              msg.chat.id,
+              msg.message_id
+            )
+          );
+        } catch (error) {
+          logger.error('Failed to back up replacement movie upload', error);
+          await res.ctx.reply(TEXTS.admin.draftIntake.backupFailed, { parse_mode: 'HTML' });
+          continue;
+        }
         await conversation.external(() =>
-          updateMovie(movieCode, { fileId: newFileId, fileType: newFileType })
+          updateMovie(movieCode, {
+            fileId: newFileId,
+            fileType: newFileType,
+            storageMessageId,
+          })
         );
         await res.ctx.reply(TEXTS.admin.editMovie.updated(movieTitle, movieCode), {
           parse_mode: 'HTML',
@@ -409,6 +475,36 @@ export async function editMovieConversation(
   }
 
   const fieldLabel = TEXTS.admin.editMovie.fields[selectedField];
+  if (selectedField === 'collection') {
+    await ctx.reply(TEXTS.admin.editMovie.askCollectionValue, {
+      parse_mode: 'HTML',
+      reply_markup: cancelKb,
+    });
+    while (true) {
+      const res = await waitNextOrCancel(conversation);
+      if (res.cancelled) return;
+      const raw = res.ctx.message?.text?.trim();
+      if (!raw) continue;
+
+      const collection = raw === '-' ? null : await conversation.external(() => getCollectionByName(raw));
+      if (raw !== '-' && !collection) {
+        await res.ctx.reply(TEXTS.admin.editMovie.collectionNotFound, {
+          parse_mode: 'HTML',
+          reply_markup: cancelKb,
+        });
+        continue;
+      }
+
+      await conversation.external(() =>
+        updateMovie(movieCode, { collectionId: collection?.id ?? null })
+      );
+      await res.ctx.reply(TEXTS.admin.editMovie.updated(movieTitle, movieCode), {
+        parse_mode: 'HTML',
+      });
+      return;
+    }
+  }
+
   await ctx.reply(TEXTS.admin.editMovie.askNewValue(fieldLabel), {
     parse_mode: 'HTML',
     reply_markup: cancelKb,
@@ -431,8 +527,11 @@ export async function editMovieConversation(
       }
       if (newCode !== movieCode) {
         const exists = await conversation.external(async () => {
-          const m = await getMovieByCode(newCode);
-          return m !== null;
+          const [movie, series] = await Promise.all([
+            getMovieByCode(newCode),
+            getSeriesByCode(newCode),
+          ]);
+          return movie !== null || series !== null;
         });
         if (exists) {
           await res.ctx.reply(TEXTS.admin.addMovie.codeAlreadyExists(newCode), {

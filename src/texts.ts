@@ -29,6 +29,7 @@ export const TEXTS = {
     `ℹ️ <b>Botdan foydalanish qo'llanmasi:</b>\n\n` +
     `• <b>Kino kodi</b> — istalgan raqamli kodni yuboring (masalan: <code>101</code>).\n` +
     `• <b>Qidiruv</b> — kino nomini yoki uning bir qismini yozing.\n` +
+    `• <b>To'plamlar / Seriallar</b> — papka yoki serialni tanlab qismlarni ko'ring.\n` +
     `• <b>Janrlar / Yangi / Top</b> — pastki tugmalar orqali saralangan kinolarni ko'ring.`,
 
   unknownInput:
@@ -49,6 +50,8 @@ export const TEXTS = {
     openMiniApp: `🎬 KinoZal'ni ochish`,
     searchByName: `🔍 Nomi bo'yicha qidirish`,
     genres: `🎭 Janrlar`,
+    collections: `📁 To'plamlar`,
+    series: `📺 Seriallar`,
     newMovies: `🆕 Yangi kinolar`,
     topMovies: `🔥 Top kinolar`,
     help: `ℹ️ Yordam`,
@@ -109,6 +112,27 @@ export const TEXTS = {
     `🔥 <b>Eng ko'p ko'rilgan kinolar</b> (${total} ta)\n` +
     `📄 Sahifa: ${page}/${totalPages}`,
   noMoviesAvailable: `📭 Hozircha kinolar mavjud emas.`,
+  noCollectionsAvailable: `📭 Hozircha ochiq to'plamlar mavjud emas.`,
+  noSeriesAvailable: `📭 Hozircha seriallar mavjud emas.`,
+  noEpisodesAvailable: `📭 Bu mavsumda hozircha qismlar yo'q.`,
+  collectionsHeader: (total: number, page: number, totalPages: number) =>
+    `📁 <b>To'plamlar</b> (${total} ta)\n📄 Sahifa: ${page}/${totalPages}`,
+  collectionItemsHeader: (name: string, total: number, page: number, totalPages: number) =>
+    `📁 <b>${escapeHtml(name)}</b> (${total} ta)\n📄 Sahifa: ${page}/${totalPages}`,
+  seriesListHeader: (total: number, page: number, totalPages: number) =>
+    `📺 <b>Seriallar</b> (${total} ta)\n📄 Sahifa: ${page}/${totalPages}`,
+  seriesDetails: (title: string, code: number, seasonCount: number) =>
+    `📺 <b>${escapeHtml(title)}</b>\n🔢 Kodi: <code>${code}</code>\n📂 Mavsumlar: ${seasonCount}\n\nMavsumni tanlang:`,
+  seriesHasNoSeasons: (title: string, code: number) =>
+    `📺 <b>${escapeHtml(title)}</b>\n🔢 Kodi: <code>${code}</code>\n\nHozircha mavsumlar mavjud emas.`,
+  catalog: {
+    season: (number: number) => `Mavsum ${number}`,
+    episode: (number: number) => `Qism ${number}`,
+    episodesHeader: (seriesTitle: string, seasonNumber: number, total: number, page: number, totalPages: number) =>
+      `📺 <b>${escapeHtml(seriesTitle)}</b>\n📂 ${seasonNumber}-mavsum · ${total} ta qism\n📄 Sahifa: ${page}/${totalPages}`,
+    episodeCaption: (seriesTitle: string, seasonNumber: number, episodeNumber: number) =>
+      `📺 <b>${escapeHtml(seriesTitle)}</b>\n📂 ${seasonNumber}-mavsum · ▶️ ${episodeNumber}-qism`,
+  },
 
   // Admin Panel
   admin: {
@@ -118,6 +142,12 @@ export const TEXTS = {
       addMovie: `➕ Kino qo'shish`,
       editMovie: `✏️ Kinoni tahrirlash`,
       deleteMovie: `🗑 Kinoni o'chirish`,
+      catalog: `📚 Seriallar va to'plamlar`,
+      addSeries: `📺 Serial qo'shish`,
+      addSeason: `📂 Mavsum qo'shish`,
+      addEpisode: `▶️ Qism qo'shish`,
+      manageCollections: `📁 To'plamlar`,
+      deleteCatalog: `🗑 Serial / mavsum / qism`,
       channels: `📢 Kanallar`,
       stats: `📊 Statistika`,
       broadcast: `📣 Ommaviy xabar`,
@@ -180,9 +210,12 @@ export const TEXTS = {
         quality: `💿 Sifati`,
         file: `🎥 Video / Fayl`,
         code: `🔢 Kodi`,
+        collection: `📁 To'plami`,
       },
       askNewValue: (fieldLabel: string) => `✍️ Yangi qiymatni kiriting (<b>${fieldLabel}</b>):`,
       askNewFile: `🎥 Yangi video yoki faylni yuboring:`,
+      askCollectionValue: `📁 Mavjud to'plam nomini aynan yuboring yoki to'plamdan chiqarish uchun <code>-</code> kiriting:`,
+      collectionNotFound: `❗️ Bunday nomli to'plam topilmadi. Mavjud to'plam nomini kiriting yoki <code>-</code> yuboring.`,
       updated: (title: string, code: number) =>
         `✅ Kino yangilandi: <b>${escapeHtml(title)}</b> (Kod: <code>${code}</code>)`,
     },
@@ -195,6 +228,77 @@ export const TEXTS = {
         `Bu amalni ortga qaytarib bo'lmaydi!`,
       deleted: (title: string, code: number) =>
         `🗑 Kino o'chirildi: <b>${escapeHtml(title)}</b> (Kod: <code>${code}</code>)`,
+    },
+
+    catalog: {
+      menuTitle: `📚 <b>Seriallar va to'plamlar</b>\n\nKerakli amalni tanlang:`,
+      collectionsTitle: (count: number) =>
+        `📁 <b>To'plamlar boshqaruvi</b> (${count} ta)\nKerakli amalni tanlang:`,
+      addSeriesTitle: `📺 Serial nomini yuboring:`,
+      invalidSeriesTitle: `❗️ Serial nomi 1 dan 500 tagacha belgidan iborat bo'lishi kerak.`,
+      askPoster: `🖼 Serial uchun poster rasmini yuboring yoki o'tkazib yuboring:`,
+      invalidPoster: `❗️ Iltimos, rasm yuboring yoki "O'tkazish" tugmasini bosing.`,
+      seriesCreated: (title: string, code: number) =>
+        `✅ Serial yaratildi: <b>${escapeHtml(title)}</b> (Kod: <code>${code}</code>)`,
+      askSeriesCode: `📺 Serial kodini kiriting:`,
+      seriesNotFound: (code: number) => `😕 <code>${code}</code> kodli serial topilmadi.`,
+      askSeasonNumber: `📂 Mavsum raqamini kiriting (musbat butun son):`,
+      seasonCreated: (seriesTitle: string, number: number) =>
+        `✅ ${escapeHtml(seriesTitle)} uchun ${number}-mavsum yaratildi.`,
+      seasonExists: (seriesTitle: string, number: number) =>
+        `❗️ ${escapeHtml(seriesTitle)} serialida ${number}-mavsum allaqachon mavjud.`,
+      seasonNotFound: (seriesTitle: string, number: number) =>
+        `😕 ${escapeHtml(seriesTitle)} serialida ${number}-mavsum topilmadi.`,
+      askEpisodeNumber: `▶️ Qism raqamini kiriting (musbat butun son):`,
+      askEpisodeVideo: `🎥 Qism videosini yoki video faylini yuboring:`,
+      invalidEpisodeVideo: `❗️ Iltimos, video yoki video fayl yuboring.`,
+      episodeExists: (number: number) => `❗️ ${number}-qism allaqachon mavjud.`,
+      episodeNotFound: (number: number) => `😕 ${number}-qism topilmadi.`,
+      episodeCreated: (seriesTitle: string, season: number, episode: number) =>
+        `✅ ${escapeHtml(seriesTitle)} · ${season}-mavsum · ${episode}-qism saqlandi.`,
+      collectionsEmpty: `📭 Hozircha to'plam yo'q. Avval yangi to'plam yarating.`,
+      askCollectionName: `📁 To'plam nomini yuboring:`,
+      invalidCollectionName: `❗️ To'plam nomi 1 dan 255 tagacha belgidan iborat bo'lishi kerak.`,
+      collectionNotFound: (name: string) => `😕 "${escapeHtml(name)}" nomli to'plam topilmadi.`,
+      collectionCreated: (name: string) => `✅ To'plam yaratildi: <b>${escapeHtml(name)}</b>`,
+      collectionAlreadyExists: `❗️ Bunday nomli to'plam allaqachon mavjud.`,
+      askNewCollectionName: `✏️ To'plamning yangi nomini yuboring:`,
+      collectionRenamed: (name: string) => `✅ To'plam nomi yangilandi: <b>${escapeHtml(name)}</b>`,
+      askCollectionForItem: `📁 Kontent qo'shiladigan to'plam nomini yuboring:`,
+      askItemKind: `Nimani to'plamga qo'shamiz?`,
+      askItemCode: `🔢 Qo'shiladigan kino yoki serial kodini yuboring:`,
+      itemAdded: (title: string, collection: string) =>
+        `✅ <b>${escapeHtml(title)}</b> "${escapeHtml(collection)}" to'plamiga qo'shildi.`,
+      itemRemoved: (title: string) => `✅ <b>${escapeHtml(title)}</b> to'plamdan chiqarildi.`,
+      itemNotInCollection: `❗️ Bu kontent ko'rsatilgan to'plamga biriktirilmagan.`,
+      askCollectionForRemoval: `📁 Kontenti chiqariladigan to'plam nomini yuboring:`,
+      askItemToRemove: `🔢 To'plamdan chiqariladigan kino yoki serial kodini yuboring:`,
+      askCollectionToDelete: `🗑 O'chiriladigan to'plam nomini yuboring:`,
+      confirmDeleteCollection: (name: string) =>
+        `⚠️ "<b>${escapeHtml(name)}</b>" to'plamini o'chirishni tasdiqlaysizmi?\nKinolar va seriallar o'chmaydi, faqat to'plamdan ajratiladi.`,
+      collectionDeleted: (name: string) => `🗑 To'plam o'chirildi: <b>${escapeHtml(name)}</b>`,
+      askDeleteType: `🗑 O'chiriladigan turini tanlang:`,
+      deleteSeries: (title: string, code: number) =>
+        `⚠️ <b>${escapeHtml(title)}</b> seriali (Kod: <code>${code}</code>), barcha mavsumlari va qismlari bilan o'chiriladi. Tasdiqlaysizmi?`,
+      deleteSeason: (title: string, season: number) =>
+        `⚠️ <b>${escapeHtml(title)}</b> serialining ${season}-mavsum va undagi barcha qismlari o'chiriladi. Tasdiqlaysizmi?`,
+      deleteEpisode: (title: string, season: number, episode: number) =>
+        `⚠️ <b>${escapeHtml(title)}</b> serialining ${season}-mavsum ${episode}-qismi o'chiriladi. Tasdiqlaysizmi?`,
+      deleted: `✅ Tanlangan ma'lumot o'chirildi.`,
+      movieOrSeries: `🎬 Kino yoki 📺 serial`,
+      chooseDeleteType: `📺 Serial / mavsum / qism`,
+      chooseCollectionAction: `Kerakli to'plam amalini tanlang:`,
+      no: `❌ Yo'q`,
+      createCollection: `➕ To'plam yaratish`,
+      renameCollection: `✏️ To'plam nomini o'zgartirish`,
+      addToCollection: `➕ Kontent qo'shish`,
+      removeFromCollection: `➖ Kontentni chiqarish`,
+      deleteCollection: `🗑 To'plamni o'chirish`,
+      deleteSeriesButton: `📺 Serial`,
+      deleteSeasonButton: `📂 Mavsum`,
+      deleteEpisodeButton: `▶️ Qism`,
+      itemMovie: `🎬 Kino`,
+      itemSeries: `📺 Serial`,
     },
 
     // Channels Management
@@ -225,6 +329,7 @@ export const TEXTS = {
         todayUsers: number;
         weekUsers: number;
         totalMovies: number;
+        totalSeries: number;
         bannedCount: number;
         topMovies: Array<{ code: number; title: string; views: number }>;
       }) => {
@@ -245,6 +350,7 @@ export const TEXTS = {
           `📅 <b>Oxirgi 7 kunda:</b> ${data.weekUsers}\n` +
           `🚫 <b>Bloklanganlar:</b> ${data.bannedCount}\n` +
           `🎬 <b>Jami kinolar:</b> ${data.totalMovies}\n\n` +
+          `📺 <b>Jami seriallar:</b> ${data.totalSeries}\n\n` +
           `🔥 <b>Eng ko'p ko'rilgan 10 ta kino:</b>\n${topList}`
         );
       },
@@ -317,6 +423,9 @@ export const TEXTS = {
     },
 
     draftIntake: {
+      backupFailed:
+        `⚠️ Videoni saqlash kanaliga nusxalab bo'lmadi. Hech qanday kino qoralamasi yaratilmagan.\n` +
+        `Bot STORAGE_CHANNEL_ID ko'rsatilgan shaxsiy kanalda admin ekanini tekshiring.`,
       saved: (title: string, code: number) =>
         `✅ <b>Video qabul qilindi va qoralama sifatida saqlandi!</b>\n\n` +
         `🎬 <b>Nomi:</b> ${escapeHtml(title)}\n` +

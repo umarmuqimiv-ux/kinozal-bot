@@ -14,8 +14,10 @@ export interface CreateMovieInput {
   language: string;
   quality: string;
   duration?: number | null;
+  storageMessageId?: number | null;
   posterFileId?: string | null;
   videoUrl?: string | null;
+  collectionId?: number | null;
   isPublished?: boolean;
   isFeatured?: boolean;
 }
@@ -96,11 +98,12 @@ export function hashGenreKey(genre: string): string {
 }
 
 export async function getNextAvailableCode(): Promise<number> {
-  const result = await prisma.movie.aggregate({
-    _max: { code: true },
-  });
-  const maxCode = result._max.code;
-  return maxCode !== null && maxCode >= 100 ? maxCode + 1 : 101;
+  const [movieResult, seriesResult] = await Promise.all([
+    prisma.movie.aggregate({ _max: { code: true } }),
+    prisma.series.aggregate({ _max: { code: true } }),
+  ]);
+  const maxCode = Math.max(movieResult._max.code ?? 100, seriesResult._max.code ?? 100);
+  return maxCode + 1;
 }
 
 export async function getMovieByCode(code: number): Promise<Movie | null> {
@@ -136,6 +139,7 @@ export async function createDraftMovieFromBot(params: {
   fileType: 'video' | 'document';
   title: string;
   durationSec?: number;
+  storageMessageId: number;
 }): Promise<Movie> {
   const code = await getNextAvailableCode();
   const durationMinutes =
@@ -146,6 +150,7 @@ export async function createDraftMovieFromBot(params: {
       code,
       fileId: params.fileId,
       fileType: params.fileType,
+      storageMessageId: params.storageMessageId,
       title: params.title.slice(0, 500) || `Kino #${code}`,
       description: '',
       genre: 'Boshqa',
@@ -173,6 +178,7 @@ export async function createMovie(input: CreateMovieInput): Promise<Movie> {
         code,
         fileId: input.fileId,
         fileType: input.fileType,
+        storageMessageId: input.storageMessageId ?? null,
         title: input.title,
         description: input.description,
         genre: input.genre,
@@ -463,12 +469,14 @@ export async function listAdminMovies(status: 'all' | 'draft' | 'published' = 'a
 
 export async function getMovieStats(): Promise<{
   totalMovies: number;
+  totalSeries: number;
   publishedMovies: number;
   draftMovies: number;
   topMovies: Array<{ id: number; code: number; title: string; views: number }>;
 }> {
-  const [totalMovies, publishedMovies, draftMovies, topMovies] = await Promise.all([
+  const [totalMovies, totalSeries, publishedMovies, draftMovies, topMovies] = await Promise.all([
     prisma.movie.count(),
+    prisma.series.count(),
     prisma.movie.count({ where: { isPublished: true } }),
     prisma.movie.count({ where: { isPublished: false } }),
     prisma.movie.findMany({
@@ -478,7 +486,7 @@ export async function getMovieStats(): Promise<{
     }),
   ]);
 
-  return { totalMovies, publishedMovies, draftMovies, topMovies };
+  return { totalMovies, totalSeries, publishedMovies, draftMovies, topMovies };
 }
 
 export async function getDailyActivityStats(days = 7): Promise<

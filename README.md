@@ -10,12 +10,13 @@ KinoZal is an Uzbek-language movie bot and Telegram Mini App built with **Node.j
 - **Sharing**: Share a movie using `t.me/<bot>?startapp=movie_<id>`.
 - **Mandatory subscription gate**: The Mini App and bot verify channel membership before allowing access to movie content.
 - **Movie-code lookup**: Send a numeric movie code (for example, `101`) to the bot.
+- **Collections and series**: Browse collections, then choose a movie or series; series are organized by season and episode.
 - **Rate limits**: API request limiting, per-user bot request limiting, and grammY's Telegram API throttler.
 
 ### Admin Panel
-- **Secure admin access**: Every admin API endpoint checks the verified Telegram user ID against `ADMIN_IDS` on the server and returns 403 to everyone else.
-- **Movie intake and publishing**: Only `ADMIN_IDS` users can upload movie videos/files to the private bot chat. Complete the draft in the Mini App, upload a poster, then publish or keep it as a draft.
-- **Catalog management**: Edit, delete, feature, and unpublish movies.
+- **Secure admin access**: Admin commands and callbacks require the single `ADMIN_ID` in a private chat. Every admin API endpoint checks the verified Telegram user ID on the server and returns 403 to everyone else.
+- **Movie intake and publishing**: Only the configured admin can upload videos/files. Each upload is copied to `STORAGE_CHANNEL_ID` before its Telegram file ID is saved. Complete drafts in the Mini App.
+- **Catalog management**: Add/edit/delete movies; create series, seasons, and episodes; manage collections and their movie/series membership. Deleting catalog content or a collection always requires explicit confirmation.
 - **Operations**: Manage required channels, ban/unban users, broadcast text or an image, and view activity and movie statistics.
 
 ### Reliability & Persistence
@@ -40,6 +41,7 @@ KinoZal is an Uzbek-language movie bot and Telegram Mini App built with **Node.j
 │   │   └── sessionStorage.ts
 │   ├── handlers/
 │   │   ├── adminConversations.ts
+│   │   ├── catalogConversations.ts
 │   │   ├── adminHandlers.ts
 │   │   ├── movieHelper.ts
 │   │   └── userHandlers.ts
@@ -57,6 +59,7 @@ KinoZal is an Uzbek-language movie bot and Telegram Mini App built with **Node.j
 │   │   ├── channelService.ts
 │   │   ├── logger.ts
 │   │   ├── movieService.ts
+│   │   ├── catalogService.ts
 │   │   ├── pagination.ts
 │   │   ├── userService.ts
 │   │   └── validation.ts
@@ -91,7 +94,8 @@ cp .env.example .env
 
 Edit `.env` and set:
 - `BOT_TOKEN` — your bot token from `@BotFather`
-- `ADMIN_IDS` — your numeric Telegram user ID (comma-separated IDs are supported)
+- `ADMIN_ID` — your numeric Telegram user ID; this is the only administrator
+- `STORAGE_CHANNEL_ID` — numeric ID of a private Telegram channel where the bot is an administrator; uploaded video backups are copied there
 - `DATABASE_URL` — your local PostgreSQL connection string
 
 ### 3. Run Database Migrations & Start
@@ -118,6 +122,7 @@ npm test
 3. Configure the Mini App URL as `WEBAPP_URL`. On startup, KinoZal sets the Telegram menu button to open this URL; `/start` also displays a Web App button.
 4. Optionally use `/newapp` in BotFather to create a named Mini App and description.
 5. Add the bot as an administrator to every mandatory-subscription channel so it can check membership.
+6. Add the bot as an administrator to the private storage channel configured by `STORAGE_CHANNEL_ID`.
 
 ---
 
@@ -145,7 +150,8 @@ git push -u origin main
 ### Step 3: Configure Environment Variables
 Open your bot service in Railway -> **Variables** tab -> add:
 - `BOT_TOKEN`: `<your_telegram_bot_token>`
-- `ADMIN_IDS`: `<your_telegram_numeric_id>` (this ID is the only admin unless you explicitly add more IDs)
+- `ADMIN_ID`: `<your_telegram_numeric_id>` (the only admin)
+- `STORAGE_CHANNEL_ID`: `<private_channel_numeric_id>` (add the bot as a channel administrator)
 - `DATABASE_URL`: Reference the PostgreSQL plugin variable (`${{Postgres.DATABASE_URL}}`)
 - `WEBAPP_URL`: `https://<your-service>.up.railway.app`
 - `WEBHOOK_SECRET`: `<random-secret-string>` (optional)

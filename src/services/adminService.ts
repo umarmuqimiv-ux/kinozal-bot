@@ -2,10 +2,10 @@ import type { BannedUser } from '@prisma/client';
 import { prisma } from '../db/prisma';
 
 /**
- * Strict server-side admin verification against ADMIN_IDS env variable only.
+ * Strict server-side admin verification against the single configured admin ID.
  */
 export function isEnvAdmin(userId: bigint, envAdminIds: bigint[]): boolean {
-  return envAdminIds.includes(userId);
+  return envAdminIds.length === 1 && envAdminIds[0] === userId;
 }
 
 export async function isAdmin(userId: bigint, envAdminIds: bigint[]): Promise<boolean> {

@@ -6,12 +6,18 @@ import {
   buildAdminPanelKeyboard,
   buildBackToAdminKeyboard,
   buildBanMenuKeyboard,
+  buildCatalogAdminKeyboard,
+  buildCollectionsAdminKeyboard,
+  buildDeleteCatalogKeyboard,
   buildChannelsMenuKeyboard,
 } from '../keyboards/adminKeyboards';
 import { listChannels, removeChannel, getChannelById } from '../services/channelService';
 import { getAllUsersForExport, generateUsersCsv, getUserStats } from '../services/userService';
 import { createDraftMovieFromBot, getMovieStats } from '../services/movieService';
-import { TEXTS } from '../texts';
+import { backupTelegramMessage } from '../services/storageService';
+import { logger } from '../services/logger';
+import { listCollections } from '../services/catalogService';
+import { escapeHtml, TEXTS } from '../texts';
 
 export const adminHandlers = new Composer<BotContext>();
 
@@ -25,7 +31,7 @@ function extractVideoTitle(rawName?: string, caption?: string): string {
   return 'Yangi kino';
 }
 
-// Direct video / video-document intake from ADMIN_IDS in private chat -> saves as DRAFT for Mini App
+// Direct video / video-document intake from the configured admin -> saves a draft for the Mini App.
 adminHandlers.on(['message:video', 'message:document'], async (ctx, next) => {
   const userId = ctx.from?.id;
   if (!userId || !isEnvAdmin(BigInt(userId), ctx.config.adminIds)) {
@@ -64,11 +70,28 @@ adminHandlers.on(['message:video', 'message:document'], async (ctx, next) => {
   }
 
   const title = extractVideoTitle(rawName, msg.caption);
+  let storageMessageId: number;
+  try {
+    storageMessageId = await backupTelegramMessage(
+      ctx.api,
+      ctx.config.storageChannelId,
+      msg.chat.id,
+      msg.message_id
+    );
+  } catch (error) {
+    logger.error('Failed to back up admin movie upload to storage channel', error, {
+      userId,
+      messageId: msg.message_id,
+    });
+    await ctx.reply(TEXTS.admin.draftIntake.backupFailed, { parse_mode: 'HTML' });
+    return;
+  }
   const draft = await createDraftMovieFromBot({
     fileId,
     fileType,
     title,
     durationSec,
+    storageMessageId,
   });
 
   const keyboard = ctx.config.webappUrl
@@ -126,6 +149,70 @@ adminCallbacks.callbackQuery('adm:delete_movie', async (ctx) => {
   await ctx.answerCallbackQuery();
   await ctx.conversation.enter('deleteMovieConversation');
 });
+
+adminCallbacks.callbackQuery('adm:catalog', async (ctx) => {
+  await ctx.answerCallbackQuery();
+  await ctx
+    .editMessageText(TEXTS.admin.catalog.menuTitle, {
+      parse_mode: 'HTML',
+      reply_markup: buildCatalogAdminKeyboard(),
+    })
+    .catch(() => undefined);
+});
+
+adminCallbacks.callbackQuery('adm:add_series', async (ctx) => {
+  await ctx.answerCallbackQuery();
+  await ctx.conversation.enter('addSeriesConversation');
+});
+
+adminCallbacks.callbackQuery('adm:add_season', async (ctx) => {
+  await ctx.answerCallbackQuery();
+  await ctx.conversation.enter('addSeasonConversation');
+});
+
+adminCallbacks.callbackQuery('adm:add_episode', async (ctx) => {
+  await ctx.answerCallbackQuery();
+  await ctx.conversation.enter('addEpisodeConversation');
+});
+
+adminCallbacks.callbackQuery('adm:collections', async (ctx) => {
+  await ctx.answerCallbackQuery();
+  const collections = await listCollections();
+  const list =
+    collections.length > 0
+      ? `\n\n${collections.map((collection) => `• ${escapeHtml(collection.name)}`).join('\n')}`
+      : `\n\n${TEXTS.admin.catalog.collectionsEmpty}`;
+  await ctx
+    .editMessageText(`${TEXTS.admin.catalog.collectionsTitle(collections.length)}${list}`, {
+      parse_mode: 'HTML',
+      reply_markup: buildCollectionsAdminKeyboard(),
+    })
+    .catch(() => undefined);
+});
+
+for (const action of ['create', 'rename', 'add', 'remove', 'delete'] as const) {
+  adminCallbacks.callbackQuery(`adm:collection_${action}`, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await ctx.conversation.enter('collectionManagementConversation');
+  });
+}
+
+adminCallbacks.callbackQuery('adm:delete_catalog', async (ctx) => {
+  await ctx.answerCallbackQuery();
+  await ctx
+    .editMessageText(TEXTS.admin.catalog.askDeleteType, {
+      parse_mode: 'HTML',
+      reply_markup: buildDeleteCatalogKeyboard(),
+    })
+    .catch(() => undefined);
+});
+
+for (const itemType of ['series', 'season', 'episode'] as const) {
+  adminCallbacks.callbackQuery(`adm:delete_${itemType}`, async (ctx) => {
+    await ctx.answerCallbackQuery();
+    await ctx.conversation.enter('deleteCatalogConversation');
+  });
+}
 
 adminCallbacks.callbackQuery('adm:channels', async (ctx) => {
   await ctx.answerCallbackQuery();

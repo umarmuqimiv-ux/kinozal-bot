@@ -1,12 +1,16 @@
 import { InlineKeyboard, Keyboard } from 'grammy';
-import type { Channel, Movie } from '@prisma/client';
+import type { Channel, Collection, Episode, Movie, Series } from '@prisma/client';
 import type { PaginationMeta } from '../services/pagination';
+import type { CollectionEntry } from '../services/catalogService';
 import { TEXTS } from '../texts';
 
 export function buildMainMenuKeyboard(): Keyboard {
   return new Keyboard()
     .text(TEXTS.buttons.searchByName)
     .text(TEXTS.buttons.genres)
+    .row()
+    .text(TEXTS.buttons.collections)
+    .text(TEXTS.buttons.series)
     .row()
     .text(TEXTS.buttons.newMovies)
     .text(TEXTS.buttons.topMovies)
@@ -85,4 +89,87 @@ export function buildGenresKeyboard(genres: Array<{ name: string; key: string }>
     }
   });
   return kb;
+}
+
+export function buildPaginatedCollectionsKeyboard(
+  collections: Collection[],
+  meta: PaginationMeta
+): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  for (const collection of collections) {
+    kb.text(`📁 ${truncateLabel(collection.name)}`, `col:${collection.id}:1`).row();
+  }
+  addPagination(kb, meta, 'cols');
+  return kb;
+}
+
+export function buildCollectionEntriesKeyboard(
+  entries: CollectionEntry[],
+  meta: PaginationMeta,
+  collectionId: number
+): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  for (const entry of entries) {
+    const label =
+      entry.kind === 'movie'
+        ? `🎬 ${entry.title} [${entry.code}]`
+        : `📺 ${entry.title}`;
+    const callback = entry.kind === 'movie' ? `mov:${entry.code}` : `ser:${entry.id}`;
+    kb.text(truncateLabel(label), callback).row();
+  }
+  addPagination(kb, meta, `coi:${collectionId}`);
+  kb.text(TEXTS.buttons.back, 'cols:1');
+  return kb;
+}
+
+export function buildPaginatedSeriesKeyboard(
+  series: Series[],
+  meta: PaginationMeta,
+  collectionId?: number
+): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  for (const item of series) {
+    kb.text(`📺 ${truncateLabel(item.title)}`, `ser:${item.id}`).row();
+  }
+  addPagination(kb, meta, collectionId === undefined ? 'series' : `colseries:${collectionId}`);
+  if (collectionId !== undefined) {
+    kb.text(TEXTS.buttons.back, `col:${collectionId}:1`);
+  }
+  return kb;
+}
+
+export function buildSeriesSeasonsKeyboard(
+  seasons: Array<{ id: number; number: number; _count: { episodes: number } }>
+): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  for (const season of seasons) {
+    kb.text(
+      `📂 ${TEXTS.catalog.season(season.number)} (${season._count.episodes})`,
+      `sea:${season.id}:1`
+    ).row();
+  }
+  kb.text(TEXTS.buttons.back, 'series:1');
+  return kb;
+}
+
+export function buildEpisodesKeyboard(
+  episodes: Episode[],
+  meta: PaginationMeta,
+  seasonId: number,
+  seriesId: number
+): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  for (const episode of episodes) {
+    kb.text(`▶️ ${TEXTS.catalog.episode(episode.number)}`, `ep:${episode.id}`).row();
+  }
+  addPagination(kb, meta, `eps:${seasonId}`);
+  kb.text(TEXTS.buttons.back, `ser:${seriesId}`);
+  return kb;
+}
+
+function addPagination(kb: InlineKeyboard, meta: PaginationMeta, prefix: string): void {
+  if (meta.totalPages <= 1) return;
+  if (meta.hasPrev) kb.text(TEXTS.buttons.prevPage, `${prefix}:${meta.page - 1}`);
+  if (meta.hasNext) kb.text(TEXTS.buttons.nextPage, `${prefix}:${meta.page + 1}`);
+  kb.row();
 }

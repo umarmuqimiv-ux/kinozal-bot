@@ -30,6 +30,13 @@ import {
   removeAdminConversation,
   unbanUserConversation,
 } from './handlers/adminConversations';
+import {
+  addEpisodeConversation,
+  addSeasonConversation,
+  addSeriesConversation,
+  collectionManagementConversation,
+  deleteCatalogConversation,
+} from './handlers/catalogConversations';
 import { createApiRouter } from './api/routes';
 import { TEXTS } from './texts';
 import type { BaseContext, BotContext, SessionData } from './types';
@@ -97,6 +104,11 @@ async function bootstrap(): Promise<void> {
   bot.use(createConversation(removeAdminConversation, 'removeAdminConversation'));
   bot.use(createConversation(banUserConversation, 'banUserConversation'));
   bot.use(createConversation(unbanUserConversation, 'unbanUserConversation'));
+  bot.use(createConversation(addSeriesConversation, 'addSeriesConversation'));
+  bot.use(createConversation(addSeasonConversation, 'addSeasonConversation'));
+  bot.use(createConversation(addEpisodeConversation, 'addEpisodeConversation'));
+  bot.use(createConversation(collectionManagementConversation, 'collectionManagementConversation'));
+  bot.use(createConversation(deleteCatalogConversation, 'deleteCatalogConversation'));
 
   // Admin handlers (before user subscription gate)
   bot.use(adminHandlers);

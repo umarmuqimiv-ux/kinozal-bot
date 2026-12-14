@@ -24,6 +24,7 @@ model Movie {
   code         Int            @unique
   fileId       String         @db.VarChar(512)
   fileType     String         @default("video") @db.VarChar(32)
+  storageMessageId Int?
   title        String         @db.VarChar(500)
   description  String         @default("") @db.Text
   genre        String         @default("Boshqa") @db.VarChar(255)
@@ -35,17 +36,68 @@ model Movie {
   videoUrl     String?        @db.VarChar(1024)
   isPublished  Boolean        @default(false)
   isFeatured   Boolean        @default(false)
+  collectionId Int?
   views        Int            @default(0)
   addedAt      DateTime       @default(now())
   updatedAt    DateTime       @default(now()) @updatedAt
+  collection   Collection?    @relation(fields: [collectionId], references: [id], onDelete: SetNull)
   favorites    Favorite[]
   watchHistory WatchHistory[]
 
+  @@index([collectionId])
   @@index([views(sort: Desc)])
   @@index([addedAt(sort: Desc)])
   @@index([genre])
   @@index([title])
   @@index([isPublished, isFeatured])
+}
+
+model Collection {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique @db.VarChar(255)
+  createdAt DateTime @default(now())
+  movies    Movie[]
+  series    Series[]
+}
+
+model Series {
+  id           Int         @id @default(autoincrement())
+  code         Int         @unique
+  title        String      @db.VarChar(500)
+  posterFileId String?     @db.VarChar(512)
+  collectionId Int?
+  isPublished  Boolean     @default(true)
+  createdAt    DateTime    @default(now())
+  collection   Collection? @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  seasons      Season[]
+
+  @@index([collectionId])
+  @@index([isPublished, createdAt(sort: Desc)])
+}
+
+model Season {
+  id        Int       @id @default(autoincrement())
+  seriesId  Int
+  number    Int
+  createdAt DateTime  @default(now())
+  series    Series    @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+  episodes  Episode[]
+
+  @@unique([seriesId, number])
+}
+
+model Episode {
+  id               Int      @id @default(autoincrement())
+  seasonId         Int
+  number           Int
+  fileId           String   @db.VarChar(512)
+  fileType         String   @default("video") @db.VarChar(32)
+  storageMessageId Int?
+  duration         Int?
+  createdAt        DateTime @default(now())
+  season           Season   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+
+  @@unique([seasonId, number])
 }
 
 model Favorite {

@@ -5,7 +5,7 @@ import { TEXTS } from '../texts';
 
 export async function checkCtxIsAdmin(ctx: BotContext): Promise<boolean> {
   const userId = ctx.from?.id;
-  if (!userId) return false;
+  if (!userId || ctx.chat?.type !== 'private') return false;
   return isAdmin(BigInt(userId), ctx.config.adminIds);
 }
 

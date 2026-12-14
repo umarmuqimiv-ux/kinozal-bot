@@ -12,15 +12,61 @@ export function buildAdminPanelKeyboard(webappUrl?: string): InlineKeyboard {
     .text(TEXTS.admin.buttons.editMovie, 'adm:edit_movie')
     .row()
     .text(TEXTS.admin.buttons.deleteMovie, 'adm:delete_movie')
-    .text(TEXTS.admin.buttons.channels, 'adm:channels')
+    .text(TEXTS.admin.buttons.catalog, 'adm:catalog')
     .row()
     .text(TEXTS.admin.buttons.stats, 'adm:stats')
-    .text(TEXTS.admin.buttons.broadcast, 'adm:broadcast')
+    .text(TEXTS.admin.buttons.channels, 'adm:channels')
     .row()
     .text(TEXTS.admin.buttons.banUnban, 'adm:ban_menu')
     .text(TEXTS.admin.buttons.exportCsv, 'adm:export_csv')
     .row()
+    .text(TEXTS.admin.buttons.broadcast, 'adm:broadcast')
+    .row()
     .text(TEXTS.admin.buttons.close, 'adm:close');
+}
+
+export function buildCatalogAdminKeyboard(): InlineKeyboard {
+  return new InlineKeyboard()
+    .text(TEXTS.admin.buttons.addSeries, 'adm:add_series')
+    .text(TEXTS.admin.buttons.addSeason, 'adm:add_season')
+    .row()
+    .text(TEXTS.admin.buttons.addEpisode, 'adm:add_episode')
+    .text(TEXTS.admin.buttons.manageCollections, 'adm:collections')
+    .row()
+    .text(TEXTS.admin.buttons.deleteCatalog, 'adm:delete_catalog')
+    .row()
+    .text(TEXTS.buttons.back, 'adm:panel');
+}
+
+export function buildCollectionsAdminKeyboard(): InlineKeyboard {
+  return new InlineKeyboard()
+    .text(TEXTS.admin.catalog.createCollection, 'adm:collection_create')
+    .text(TEXTS.admin.catalog.renameCollection, 'adm:collection_rename')
+    .row()
+    .text(TEXTS.admin.catalog.addToCollection, 'adm:collection_add')
+    .text(TEXTS.admin.catalog.removeFromCollection, 'adm:collection_remove')
+    .row()
+    .text(TEXTS.admin.catalog.deleteCollection, 'adm:collection_delete')
+    .row()
+    .text(TEXTS.buttons.back, 'adm:catalog');
+}
+
+export function buildDeleteCatalogKeyboard(): InlineKeyboard {
+  return new InlineKeyboard()
+    .text(TEXTS.admin.catalog.deleteSeriesButton, 'adm:delete_series')
+    .text(TEXTS.admin.catalog.deleteSeasonButton, 'adm:delete_season')
+    .row()
+    .text(TEXTS.admin.catalog.deleteEpisodeButton, 'adm:delete_episode')
+    .row()
+    .text(TEXTS.buttons.back, 'adm:catalog');
+}
+
+export function buildCatalogItemKindKeyboard(): InlineKeyboard {
+  return new InlineKeyboard()
+    .text(TEXTS.admin.catalog.itemMovie, 'conv:item_kind:movie')
+    .text(TEXTS.admin.catalog.itemSeries, 'conv:item_kind:series')
+    .row()
+    .text(TEXTS.buttons.cancel, 'conv:cancel');
 }
 
 export function buildCancelInlineKeyboard(): InlineKeyboard {
@@ -61,6 +107,8 @@ export function buildEditFieldKeyboard(): InlineKeyboard {
     .row()
     .text(f.file, 'conv:field:file')
     .text(f.code, 'conv:field:code')
+    .row()
+    .text(f.collection, 'conv:field:collection')
     .row()
     .text(TEXTS.buttons.cancel, 'conv:cancel');
 }

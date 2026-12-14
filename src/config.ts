@@ -6,6 +6,7 @@ export interface AppConfig {
   adminIds: bigint[];
   databaseUrl: string;
   port: number;
+  storageChannelId?: string;
   webappUrl?: string;
   webhookSecret?: string;
   useWebhook: boolean;
@@ -15,13 +16,25 @@ export interface AppConfig {
   pageSize: number;
 }
 
-function parseAdminIds(raw: string | undefined): bigint[] {
+export function parseAdminIds(adminId: string | undefined, legacyAdminIds?: string): bigint[] {
+  const raw = adminId?.trim() || legacyAdminIds?.trim();
   if (!raw) return [];
-  return raw
-    .split(',')
-    .map((id) => id.trim())
-    .filter((id) => /^\d+$/.test(id))
-    .map((id) => BigInt(id));
+
+  const values = raw.split(',').map((id) => id.trim());
+  if (values.length !== 1 || !/^\d+$/.test(values[0]) || BigInt(values[0]) <= 0n) {
+    throw new Error('Set exactly one positive Telegram ID in ADMIN_ID.');
+  }
+
+  return [BigInt(values[0])];
+}
+
+function parseStorageChannelId(raw: string | undefined): string | undefined {
+  const channelId = raw?.trim();
+  if (!channelId) return undefined;
+  if (!/^(?:-?\d+|@[A-Za-z0-9_]{5,32})$/.test(channelId)) {
+    throw new Error('STORAGE_CHANNEL_ID must be a numeric Telegram chat ID or channel username.');
+  }
+  return channelId;
 }
 
 function parsePort(raw: string | undefined): number {
@@ -58,8 +71,9 @@ export function loadConfig(): AppConfig {
     throw new Error('DATABASE_URL environment variable is required.');
   }
 
-  const adminIds = parseAdminIds(process.env.ADMIN_IDS);
+  const adminIds = parseAdminIds(process.env.ADMIN_ID, process.env.ADMIN_IDS);
   const port = parsePort(process.env.PORT);
+  const storageChannelId = parseStorageChannelId(process.env.STORAGE_CHANNEL_ID);
 
   const railwayDomain = process.env.RAILWAY_PUBLIC_DOMAIN?.trim();
   const webappUrl =
@@ -80,6 +94,7 @@ export function loadConfig(): AppConfig {
     adminIds,
     databaseUrl,
     port,
+    storageChannelId,
     webappUrl,
     webhookSecret,
     useWebhook,

@@ -1,0 +1,60 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+const { collectionCount, collectionFindMany, episodeFindFirst } = vi.hoisted(() => ({
+  collectionCount: vi.fn(),
+  collectionFindMany: vi.fn(),
+  episodeFindFirst: vi.fn(),
+}));
+
+vi.mock('../src/db/prisma', () => ({
+  prisma: {
+    collection: {
+      count: collectionCount,
+      findMany: collectionFindMany,
+    },
+    episode: {
+      findFirst: episodeFindFirst,
+    },
+  },
+}));
+
+import { getPublicEpisode, listPublicCollections } from '../src/services/catalogService';
+
+describe('public catalog access', () => {
+  beforeEach(() => {
+    collectionCount.mockReset();
+    collectionFindMany.mockReset();
+    episodeFindFirst.mockReset();
+  });
+
+  it('only lists collections containing published movies or series', async () => {
+    collectionCount.mockResolvedValue(13);
+    collectionFindMany.mockResolvedValue([]);
+
+    await listPublicCollections(2, 10);
+
+    const publicContentFilter = {
+      OR: [
+        { movies: { some: { isPublished: true } } },
+        { series: { some: { isPublished: true } } },
+      ],
+    };
+    expect(collectionCount).toHaveBeenCalledWith({ where: publicContentFilter });
+    expect(collectionFindMany).toHaveBeenCalledWith({
+      where: publicContentFilter,
+      orderBy: { name: 'asc' },
+      skip: 10,
+      take: 10,
+    });
+  });
+
+  it('does not deliver episodes belonging to an unpublished series', async () => {
+    episodeFindFirst.mockResolvedValue(null);
+
+    await expect(getPublicEpisode(42)).resolves.toBeNull();
+    expect(episodeFindFirst).toHaveBeenCalledWith({
+      where: { id: 42, season: { series: { isPublished: true } } },
+      include: { season: { include: { series: true } } },
+    });
+  });
+});
