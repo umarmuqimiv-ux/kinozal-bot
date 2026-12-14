@@ -38,6 +38,7 @@ describe('createDraftMovieFromBot', () => {
       fileType: 'video',
       title: 'Uploaded film',
       durationSec: 7200,
+      fileSize: 2147483648,
     });
 
     expect(movieCreate).toHaveBeenCalledWith({
@@ -48,6 +49,7 @@ describe('createDraftMovieFromBot', () => {
         storageMessageId: null,
         title: 'Uploaded film',
         duration: 120,
+        fileSize: 2147483648n,
         isPublished: false,
         isFeatured: false,
       }),

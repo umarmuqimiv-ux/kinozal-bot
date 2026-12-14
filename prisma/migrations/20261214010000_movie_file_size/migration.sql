@@ -1,0 +1,2 @@
+ALTER TABLE "Movie"
+    ADD COLUMN IF NOT EXISTS "fileSize" BIGINT;

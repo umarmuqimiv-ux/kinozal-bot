@@ -31,6 +31,7 @@ export function App() {
   const [tab, setTab] = useState<Tab>('home');
   const [selectedMovieId, setSelectedMovieId] = useState<number | null>(null);
   const [adminDraftId, setAdminDraftId] = useState<number | null>(null);
+  const [catalogStart, setCatalogStart] = useState<{ seriesId?: number; collectionId?: number }>({});
 
   const [feed, setFeed] = useState<HomeFeed | null>(null);
   const [loadingFeed, setLoadingFeed] = useState(true);
@@ -171,17 +172,40 @@ export function App() {
             <HomePage
               feed={feed}
               loading={loadingFeed}
-              onSelectMovie={handleSelectMovie}
-              onQuickWatch={handleSelectMovie}
+              onSelectMovie={(movieId) => setSelectedMovieId(movieId)}
+              onSelectSeries={(seriesId) => {
+                setCatalogStart({ seriesId });
+                setTab('catalog');
+              }}
+              onSelectCollection={(collectionId) => {
+                setCatalogStart({ collectionId });
+                setTab('catalog');
+              }}
+              onOpenSearch={() => setTab('search')}
             />
           )}
 
           {tab === 'search' && (
-            <SearchPage filtersMeta={feed?.filters ?? null} onSelectMovie={handleSelectMovie} />
+            <SearchPage
+              filtersMeta={feed?.filters ?? null}
+              onSelectMovie={(movieId) => setSelectedMovieId(movieId)}
+              onSelectSeries={(seriesId) => {
+                setCatalogStart({ seriesId });
+                setTab('catalog');
+              }}
+              onSelectCollection={(collectionId) => {
+                setCatalogStart({ collectionId });
+                setTab('catalog');
+              }}
+            />
           )}
 
           {tab === 'catalog' && (
-            <CatalogPage onSelectMovie={(movieId) => setSelectedMovieId(movieId)} />
+            <CatalogPage
+              initialSeriesId={catalogStart.seriesId}
+              initialCollectionId={catalogStart.collectionId}
+              onSelectMovie={(movieId) => setSelectedMovieId(movieId)}
+            />
           )}
 
           {tab === 'library' && <LibraryPage onSelectMovie={handleSelectMovie} />}

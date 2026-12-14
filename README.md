@@ -5,17 +5,17 @@ KinoZal is an Uzbek-language movie bot and Telegram Mini App built with **Node.j
 ## Features
 
 ### User Features
-- **Mini App catalog**: Browse featured, new, and top movies; search by title; filter by genre, year, and language.
+- **Mini App catalog**: Browse rotating popular movie/series banners, new and top movies, collections, and series. Unified search covers movie titles, series aliases, and collections; movie filters include genre, year, and language.
 - **Movie detail & playback**: View movie metadata, use an optional external video player, receive the Telegram video in chat, and save favorites/watch history.
 - **Sharing**: Share a movie using `t.me/<bot>?startapp=movie_<id>`.
 - **Mandatory subscription gate**: The Mini App and bot verify channel membership before allowing access to movie content.
 - **Movie-code lookup**: Send a numeric movie code (for example, `101`) to the bot.
-- **Collections and series**: Browse collections, then choose a movie or series; series are organized by season and episode.
+- **Collections and series**: A title may belong to multiple collections. Series appear as one poster card with a description, season tabs, and episodes. Episode-level watch progress, continue prompts, and watched badges are stored per Telegram user.
 - **Rate limits**: API request limiting, per-user bot request limiting, and grammY's Telegram API throttler.
 
 ### Admin Panel
 - **Secure admin access**: Admin commands and callbacks require the single `ADMIN_ID` in a private chat. Every admin API endpoint checks the verified Telegram user ID on the server and returns 403 to everyone else.
-- **Movie intake and publishing**: Only the configured admin can upload videos/files. Videos are stored as Telegram `file_id` values in PostgreSQL, not on the Railway disk. `STORAGE_CHANNEL_ID` is optional and only needed for backup copies.
+- **Movie intake and publishing**: Sending a video to the bot in the admin's private chat silently creates a draft and replies `Saqlandi ✅, Mini App'da to'ldiring`. Publish it from the Mini App with metadata, poster, code, and any number of collections. Videos are stored as Telegram `file_id` values in PostgreSQL, not on the Railway disk. `STORAGE_CHANNEL_ID` is optional and only needed for backup copies.
 - **Series episode intake**: Send each episode video to the bot's private chat first, then select its unpublished upload draft when adding the episode in the Mini App. The episode references the Telegram `file_id`; no video is written to local disk.
 - **Catalog management**: Add/edit/delete movies; create series, seasons, and episodes; manage collections and their movie/series membership. Deleting catalog content or a collection always requires explicit confirmation.
 - **Operations**: Manage required channels, ban/unban users, broadcast text or an image, and view activity and movie statistics.
@@ -34,7 +34,10 @@ KinoZal is an Uzbek-language movie bot and Telegram Mini App built with **Node.j
 ├── prisma/
 │   ├── migrations/
 │   │   ├── migration_lock.toml
-│   │   └── 20261212000000_init/migration.sql
+│   │   ├── 20261212000000_init/migration.sql
+│   │   ├── 20261214010000_movie_file_size/migration.sql
+│   │   ├── 20261214020000_episode_title/migration.sql
+│   │   └── 20261214030000_collections_progress_and_series_metadata/migration.sql
 │   └── schema.prisma
 ├── src/
 │   ├── db/
@@ -166,3 +169,5 @@ Railway will automatically:
 4. Run `npm start` (apply migrations and start the bot, API, and static Mini App)
 
 Check **Deployments -> View Logs** for the `WEBHOOK mode` startup message. Without `WEBAPP_URL`, the bot uses long polling for local development.
+
+For code updates, push the changes to the connected GitHub branch and let Railway redeploy. The start command runs `prisma migrate deploy` before starting the service; these migrations add fields and tables and do not delete existing catalog data. After deployment, send a test video to the bot privately as the configured admin, confirm its draft appears under Admin → Kinolar, then publish it and verify user search/playback.

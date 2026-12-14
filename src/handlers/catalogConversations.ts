@@ -14,8 +14,10 @@ import {
   getCollectionByName,
   getSeriesByCode,
   renameCollection,
-  setMovieCollection,
-  setSeriesCollection,
+  addMovieToCollection,
+  addSeriesToCollection,
+  removeMovieFromCollection,
+  removeSeriesFromCollection,
 } from '../services/catalogService';
 import { getMovieByCode } from '../services/movieService';
 import { backupTelegramMessage } from '../services/storageService';
@@ -318,6 +320,7 @@ export async function addEpisodeConversation(
         createEpisode({
           seasonId: season.id,
           number: episodeNumber,
+          title: `Qism ${episodeNumber}`,
           fileId,
           fileType,
           storageMessageId,
@@ -413,13 +416,13 @@ export async function collectionManagementConversation(
         await ctx.reply(TEXTS.admin.editMovie.notFound(code), { parse_mode: 'HTML' });
         return;
       }
-      if (action === 'remove' && movie.collectionId !== collection.id) {
-        await ctx.reply(TEXTS.admin.catalog.itemNotInCollection, { parse_mode: 'HTML' });
-        return;
-      }
-      await conversation.external(() =>
-        setMovieCollection(code, action === 'add' ? collection.id : null)
-      );
+      await conversation.external(async () => {
+        if (action === 'add') {
+          await addMovieToCollection(collection.id, movie.id);
+        } else {
+          await removeMovieFromCollection(collection.id, movie.id);
+        }
+      });
       await ctx.reply(
         action === 'add'
           ? TEXTS.admin.catalog.itemAdded(movie.title, collection.name)
@@ -434,13 +437,13 @@ export async function collectionManagementConversation(
       await ctx.reply(TEXTS.admin.catalog.seriesNotFound(code), { parse_mode: 'HTML' });
       return;
     }
-    if (action === 'remove' && series.collectionId !== collection.id) {
-      await ctx.reply(TEXTS.admin.catalog.itemNotInCollection, { parse_mode: 'HTML' });
-      return;
-    }
-    await conversation.external(() =>
-      setSeriesCollection(code, action === 'add' ? collection.id : null)
-    );
+    await conversation.external(async () => {
+      if (action === 'add') {
+        await addSeriesToCollection(collection.id, series.id);
+      } else {
+        await removeSeriesFromCollection(collection.id, series.id);
+      }
+    });
     await ctx.reply(
       action === 'add'
         ? TEXTS.admin.catalog.itemAdded(series.title, collection.name)

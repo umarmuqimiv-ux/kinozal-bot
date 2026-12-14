@@ -63,7 +63,7 @@ export function MovieDetailPage({ movieId, botUsername, onBack }: MovieDetailPag
     try {
       const res = await api.watchMovie(movie.id);
       hapticNotification('success');
-      setMovie((prev) => (prev ? { ...prev, views: res.views } : prev));
+      setMovie((prev) => (prev ? { ...prev, views: res.views, isWatched: true } : prev));
       setWatchNotice(res.message);
     } catch (err) {
       if (err instanceof ApiError && err.requiresSubscription && err.missingChannels) {
@@ -165,6 +165,12 @@ export function MovieDetailPage({ movieId, botUsername, onBack }: MovieDetailPag
             <span className="rounded-md bg-[var(--kz-surface-2)] px-2 py-0.5 font-semibold text-[var(--kz-text)]">
               {WEB_TEXTS.movie.codeLabel}: #{movie.code}
             </span>
+            {movie.isWatched && (
+              <span className="flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-400">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {WEB_TEXTS.catalog.watched}
+              </span>
+            )}
             <span className="flex items-center gap-1 text-[var(--kz-muted)]">
               <Eye className="h-3.5 w-3.5" />
               {movie.views}

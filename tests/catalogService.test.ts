@@ -58,10 +58,14 @@ describe('public catalog access', () => {
     await listPublicCollections(2, 10);
 
     const publicContentFilter = {
-      OR: [
-        { movies: { some: { isPublished: true } } },
-        { series: { some: { isPublished: true } } },
-      ],
+      items: {
+        some: {
+          OR: [
+            { movie: { is: { isPublished: true } } },
+            { series: { is: { isPublished: true } } },
+          ],
+        },
+      },
     };
     expect(collectionCount).toHaveBeenCalledWith({ where: publicContentFilter });
     expect(collectionFindMany).toHaveBeenCalledWith({
@@ -70,11 +74,14 @@ describe('public catalog access', () => {
       skip: 10,
       take: 10,
       include: {
-        _count: {
-          select: {
-            movies: { where: { isPublished: true } },
-            series: { where: { isPublished: true } },
+        items: {
+          where: {
+            OR: [
+              { movie: { is: { isPublished: true } } },
+              { series: { is: { isPublished: true } } },
+            ],
           },
+          select: { movieId: true, seriesId: true },
         },
       },
     });

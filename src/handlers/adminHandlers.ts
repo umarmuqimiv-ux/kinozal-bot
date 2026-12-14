@@ -1,4 +1,4 @@
-import { Composer, InlineKeyboard, InputFile } from 'grammy';
+import { Composer, InputFile } from 'grammy';
 import type { BotContext } from '../types';
 import { adminOnlyMiddleware } from '../middlewares/adminOnly';
 import { isEnvAdmin } from '../services/adminService';
@@ -49,12 +49,14 @@ adminHandlers.on(['message:video', 'message:document'], async (ctx, next) => {
   let fileId: string | undefined;
   let fileType: 'video' | 'document' = 'video';
   let durationSec: number | undefined;
+  let fileSize: number | undefined;
   let rawName: string | undefined;
 
   if (msg.video) {
     fileId = msg.video.file_id;
     fileType = 'video';
     durationSec = msg.video.duration;
+    fileSize = msg.video.file_size;
     rawName = msg.video.file_name;
   } else if (msg.document) {
     const mime = msg.document.mime_type ?? '';
@@ -66,6 +68,7 @@ adminHandlers.on(['message:video', 'message:document'], async (ctx, next) => {
     }
     fileId = msg.document.file_id;
     fileType = 'document';
+    fileSize = msg.document.file_size;
     rawName = fileName;
   }
 
@@ -81,7 +84,7 @@ adminHandlers.on(['message:video', 'message:document'], async (ctx, next) => {
   });
 
   const title = extractVideoTitle(rawName, msg.caption);
-  let storageMessageId: number | null;
+  let storageMessageId: number | null = null;
   try {
     storageMessageId = await backupTelegramMessage(
       ctx.api,
@@ -90,12 +93,11 @@ adminHandlers.on(['message:video', 'message:document'], async (ctx, next) => {
       msg.message_id
     );
   } catch (error) {
-    logger.error('Failed to back up admin movie upload to storage channel', error, {
+    logger.warn('Failed to back up admin movie upload; continuing with Telegram file_id', {
       userId,
       messageId: msg.message_id,
+      error: error instanceof Error ? error.message : String(error),
     });
-    await ctx.reply(TEXTS.admin.draftIntake.backupFailed, { parse_mode: 'HTML' });
-    return;
   }
   let draft: Awaited<ReturnType<typeof createDraftMovieFromBot>>;
   try {
@@ -104,6 +106,7 @@ adminHandlers.on(['message:video', 'message:document'], async (ctx, next) => {
       fileType,
       title,
       durationSec,
+      fileSize,
       storageMessageId,
     });
   } catch (error) {
@@ -122,17 +125,7 @@ adminHandlers.on(['message:video', 'message:document'], async (ctx, next) => {
     code: draft.code,
   });
 
-  const keyboard = ctx.config.webappUrl
-    ? new InlineKeyboard().webApp(
-        TEXTS.admin.draftIntake.openAdminMiniApp,
-        `${ctx.config.webappUrl}?startapp=admin_draft_${draft.id}`
-      )
-    : undefined;
-
-  await ctx.reply(TEXTS.admin.draftIntake.saved(draft.title, draft.code), {
-    parse_mode: 'HTML',
-    reply_markup: keyboard,
-  });
+  await ctx.reply(TEXTS.admin.draftIntake.saved);
 });
 
 // Apply adminOnlyMiddleware to /admin and all adm:* callbacks

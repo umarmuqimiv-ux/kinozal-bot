@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Plus, Trash2, Tv } from 'lucide-react';
+import { Pencil, Plus, Trash2, Tv } from 'lucide-react';
 import type { AdminSeries, AdminSeriesDetails, MovieItem } from '../types';
 import { WEB_TEXTS } from '../texts';
 import { api } from '../lib/api';
@@ -11,9 +11,17 @@ export function SeriesAdminPanel() {
   const [details, setDetails] = useState<AdminSeriesDetails | null>(null);
   const [drafts, setDrafts] = useState<MovieItem[]>([]);
   const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [aliases, setAliases] = useState('');
   const [poster, setPoster] = useState<File | null>(null);
+  const [editTitle, setEditTitle] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editAliases, setEditAliases] = useState('');
+  const [editPoster, setEditPoster] = useState<File | null>(null);
+  const [uploadingPoster, setUploadingPoster] = useState(false);
   const [seasonNumber, setSeasonNumber] = useState('1');
   const [episodeNumber, setEpisodeNumber] = useState('1');
+  const [episodeTitle, setEpisodeTitle] = useState('');
   const [seasonId, setSeasonId] = useState<number | null>(null);
   const [sourceMovieId, setSourceMovieId] = useState('');
   const [loading, setLoading] = useState(true);
@@ -56,6 +64,9 @@ export function SeriesAdminPanel() {
     try {
       const result = await api.adminGetSeries(selectedId);
       setDetails(result.series);
+      setEditTitle(result.series.title);
+      setEditDescription(result.series.description);
+      setEditAliases(result.series.aliases.join(', '));
       setSeasonId((current) =>
         current && result.series.seasons.some((season) => season.id === current)
           ? current
@@ -87,11 +98,19 @@ export function SeriesAdminPanel() {
     try {
       let posterFileId: string | null = null;
       if (poster) {
+        setUploadingPoster(true);
         const uploaded = await api.adminUploadPoster(poster);
         posterFileId = uploaded.posterFileId;
       }
-      const result = await api.adminCreateSeries(trimmedTitle, posterFileId);
+      const result = await api.adminCreateSeries(
+        trimmedTitle,
+        description.trim(),
+        aliases.split(',').map((item) => item.trim()).filter(Boolean),
+        posterFileId
+      );
       setTitle('');
+      setDescription('');
+      setAliases('');
       setPoster(null);
       setSelectedId(result.series.id);
       await loadCatalog();
@@ -102,6 +121,40 @@ export function SeriesAdminPanel() {
       setError(message);
       hapticNotification('error');
     } finally {
+      setUploadingPoster(false);
+      setSaving(false);
+    }
+  };
+
+  const handleUpdateSeries = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!details) return;
+    setSaving(true);
+    setError(null);
+    try {
+      let posterFileId = details.posterFileId;
+      if (editPoster) {
+        setUploadingPoster(true);
+        const uploaded = await api.adminUploadPoster(editPoster);
+        posterFileId = uploaded.posterFileId;
+      }
+      await api.adminUpdateSeries(details.id, {
+        title: editTitle.trim(),
+        description: editDescription.trim(),
+        aliases: editAliases.split(',').map((item) => item.trim()).filter(Boolean),
+        posterFileId,
+      });
+      setEditPoster(null);
+      await loadCatalog();
+      await loadDetails();
+      hapticNotification('success');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : WEB_TEXTS.auth.errorTitle;
+      console.error('[KinoZal admin] failed to update series', err);
+      setError(message);
+      hapticNotification('error');
+    } finally {
+      setUploadingPoster(false);
       setSaving(false);
     }
   };
@@ -137,8 +190,9 @@ export function SeriesAdminPanel() {
     setSaving(true);
     setError(null);
     try {
-      await api.adminCreateEpisode(seasonId, number, movieId);
+      await api.adminCreateEpisode(seasonId, number, movieId, episodeTitle.trim());
       setSourceMovieId('');
+      setEpisodeTitle('');
       await loadCatalog();
       await loadDetails();
       hapticNotification('success');
@@ -197,6 +251,62 @@ export function SeriesAdminPanel() {
     }
   };
 
+  const handleEditSeason = async (id: number, currentNumber: number) => {
+    const raw = window.prompt(WEB_TEXTS.admin.series.editSeasonPrompt, String(currentNumber));
+    if (raw === null) return;
+    const number = Number(raw);
+    if (!Number.isSafeInteger(number) || number < 1) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api.adminUpdateSeason(id, number);
+      await loadCatalog();
+      await loadDetails();
+      hapticNotification('success');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : WEB_TEXTS.auth.errorTitle;
+      console.error('[KinoZal admin] failed to edit season', err);
+      setError(message);
+      hapticNotification('error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleEditEpisode = async (
+    id: number,
+    currentNumber: number,
+    currentTitle: string
+  ) => {
+    const titleValue = window.prompt(
+      WEB_TEXTS.admin.series.editEpisodeTitlePrompt,
+      currentTitle
+    );
+    if (titleValue === null || !titleValue.trim()) return;
+    const numberValue = window.prompt(
+      WEB_TEXTS.admin.series.editEpisodeNumberPrompt,
+      String(currentNumber)
+    );
+    if (numberValue === null) return;
+    const number = Number(numberValue);
+    if (!Number.isSafeInteger(number) || number < 1) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api.adminUpdateEpisode(id, number, titleValue.trim());
+      await loadCatalog();
+      await loadDetails();
+      hapticNotification('success');
+    } catch (err) {
+      const message = err instanceof Error ? err.message : WEB_TEXTS.auth.errorTitle;
+      console.error('[KinoZal admin] failed to edit episode', err);
+      setError(message);
+      hapticNotification('error');
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleDeleteEpisode = async (id: number, number: number) => {
     if (!window.confirm(WEB_TEXTS.admin.series.confirmDeleteEpisode(number))) return;
     setSaving(true);
@@ -241,6 +351,21 @@ export function SeriesAdminPanel() {
           placeholder={WEB_TEXTS.admin.series.newTitle}
           className={`w-full ${textInputClass}`}
         />
+        <textarea
+          rows={2}
+          maxLength={4000}
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
+          placeholder={WEB_TEXTS.admin.series.description}
+          className={`w-full ${textInputClass}`}
+        />
+        <input
+          value={aliases}
+          maxLength={2000}
+          onChange={(event) => setAliases(event.target.value)}
+          placeholder={WEB_TEXTS.admin.series.aliases}
+          className={`w-full ${textInputClass}`}
+        />
         <label className="block text-xs text-[var(--kz-muted)]">
           {WEB_TEXTS.admin.series.poster}
           <input
@@ -252,7 +377,7 @@ export function SeriesAdminPanel() {
         </label>
         <button
           type="submit"
-          disabled={saving}
+          disabled={saving || uploadingPoster}
           className="flex items-center gap-1 rounded-xl bg-[var(--kz-accent)] px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
         >
           <Plus className="h-4 w-4" />
@@ -305,6 +430,48 @@ export function SeriesAdminPanel() {
             </button>
           </div>
 
+          <form onSubmit={handleUpdateSeries} className="space-y-2">
+            <input
+              value={editTitle}
+              onChange={(event) => setEditTitle(event.target.value)}
+              required
+              maxLength={500}
+              aria-label={WEB_TEXTS.admin.series.newTitle}
+              className={`w-full ${textInputClass}`}
+            />
+            <textarea
+              value={editDescription}
+              onChange={(event) => setEditDescription(event.target.value)}
+              maxLength={4000}
+              rows={2}
+              aria-label={WEB_TEXTS.admin.series.description}
+              className={`w-full ${textInputClass}`}
+            />
+            <input
+              value={editAliases}
+              onChange={(event) => setEditAliases(event.target.value)}
+              maxLength={2000}
+              aria-label={WEB_TEXTS.admin.series.aliases}
+              className={`w-full ${textInputClass}`}
+            />
+            <label className="block text-xs text-[var(--kz-muted)]">
+              {WEB_TEXTS.admin.series.poster}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(event) => setEditPoster(event.target.files?.[0] ?? null)}
+                className="mt-1 block w-full text-xs"
+              />
+            </label>
+            <button
+              type="submit"
+              disabled={saving || uploadingPoster}
+              className="rounded-xl bg-[var(--kz-surface-2)] px-3 py-2 text-xs font-bold text-[var(--kz-text)] disabled:opacity-50"
+            >
+              {WEB_TEXTS.admin.series.saveDetails}
+            </button>
+          </form>
+
           <form onSubmit={handleAddSeason} className="flex gap-2">
             <input
               type="number"
@@ -348,6 +515,15 @@ export function SeriesAdminPanel() {
                       <button
                         type="button"
                         disabled={saving}
+                        aria-label={WEB_TEXTS.edit}
+                        onClick={() => void handleEditSeason(season.id, season.number)}
+                        className="text-[var(--kz-accent)] disabled:opacity-50"
+                      >
+                        <Pencil className="h-3.5 w-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
                         aria-label={WEB_TEXTS.admin.series.deleteSeason}
                         onClick={() => void handleDeleteSeason(season.id, season.number)}
                         className="text-red-400 disabled:opacity-50"
@@ -373,6 +549,14 @@ export function SeriesAdminPanel() {
                       value={episodeNumber}
                       onChange={(event) => setEpisodeNumber(event.target.value)}
                       aria-label={WEB_TEXTS.admin.series.episodeNumber}
+                      className={`w-full ${textInputClass}`}
+                    />
+                    <input
+                      value={episodeTitle}
+                      maxLength={500}
+                      required
+                      onChange={(event) => setEpisodeTitle(event.target.value)}
+                      placeholder={WEB_TEXTS.admin.series.episodeTitle}
                       className={`w-full ${textInputClass}`}
                     />
                     <select
@@ -407,7 +591,23 @@ export function SeriesAdminPanel() {
                       key={episode.id}
                       className="flex items-center justify-between rounded-lg bg-[var(--kz-surface-2)] px-3 py-2 text-xs text-[var(--kz-muted)]"
                     >
-                      {WEB_TEXTS.catalog.episode(episode.number)}
+                      <span>
+                        {episode.title || WEB_TEXTS.catalog.episode(episode.number)}
+                        {' · '}
+                        {WEB_TEXTS.catalog.episode(episode.number)}
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={saving}
+                          aria-label={WEB_TEXTS.edit}
+                          onClick={() =>
+                            void handleEditEpisode(episode.id, episode.number, episode.title)
+                          }
+                          className="text-[var(--kz-accent)] disabled:opacity-50"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
                       <button
                         type="button"
                         disabled={saving}
@@ -417,6 +617,7 @@ export function SeriesAdminPanel() {
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
+                      </div>
                     </div>
                   ))}
                 </div>

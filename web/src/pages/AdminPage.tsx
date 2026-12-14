@@ -25,6 +25,7 @@ import { api } from '../lib/api';
 import { hapticImpact, hapticNotification } from '../lib/telegram';
 import { CollectionsAdminPanel } from './CollectionsAdminPanel';
 import { SeriesAdminPanel } from './SeriesAdminPanel';
+import { AddMovieModal } from './AddMovieModal';
 
 interface AdminPageProps {
   initialDraftId?: number | null;
@@ -40,6 +41,7 @@ export function AdminPage({ initialDraftId, onCatalogChanged }: AdminPageProps) 
   const [movieLoadError, setMovieLoadError] = useState<string | null>(null);
   const [movieActionError, setMovieActionError] = useState<string | null>(null);
   const [editingMovie, setEditingMovie] = useState<MovieItem | null>(null);
+  const [addingMovie, setAddingMovie] = useState(false);
 
   const [stats, setStats] = useState<AdminStatsResponse | null>(null);
   const [channels, setChannels] = useState<ChannelItem[]>([]);
@@ -208,6 +210,14 @@ export function AdminPage({ initialDraftId, onCatalogChanged }: AdminPageProps) 
           <div className="rounded-xl border border-[var(--kz-border)] bg-[var(--kz-surface)] p-3 text-xs text-[var(--kz-muted)]">
             {WEB_TEXTS.admin.draftHint}
           </div>
+          <button
+            type="button"
+            onClick={() => setAddingMovie(true)}
+            className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-[var(--kz-accent)] px-4 text-sm font-bold text-white"
+          >
+            <Plus className="h-4 w-4" />
+            {WEB_TEXTS.admin.addMovie.button}
+          </button>
           {movieLoadError && (
             <div
               role="alert"
@@ -461,6 +471,22 @@ export function AdminPage({ initialDraftId, onCatalogChanged }: AdminPageProps) 
           }}
         />
       )}
+      {addingMovie && (
+        <AddMovieModal
+          drafts={drafts}
+          onDraftUploaded={(movie) => {
+            setMovies((current) => [
+              movie,
+              ...current.filter((item) => item.id !== movie.id),
+            ]);
+          }}
+          onClose={() => setAddingMovie(false)}
+          onSaved={async () => {
+            await loadMovies();
+            onCatalogChanged();
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -542,8 +568,8 @@ function EditMovieModal({
   const [isPublished, setIsPublished] = useState(movie.isPublished);
   const [isFeatured, setIsFeatured] = useState(movie.isFeatured);
   const [collections, setCollections] = useState<AdminCollection[]>([]);
-  const [collectionId, setCollectionId] = useState(
-    movie.collectionId === null ? '' : String(movie.collectionId)
+  const [collectionIds, setCollectionIds] = useState(
+    (movie.collectionIds ?? []).map(String)
   );
 
   const [uploadingPoster, setUploadingPoster] = useState(false);
@@ -592,7 +618,7 @@ function EditMovieModal({
         duration: duration.trim() ? Number(duration) : null,
         videoUrl: videoUrl.trim() || null,
         posterFileId,
-        collectionId: collectionId ? Number(collectionId) : null,
+        collectionIds: collectionIds.map(Number),
         isPublished: publish,
         isFeatured,
       });
@@ -674,21 +700,33 @@ function EditMovieModal({
           </div>
           <InputField label={WEB_TEXTS.admin.form.videoUrl} value={videoUrl} onChange={setVideoUrl} />
 
-          <label className="block font-semibold text-[var(--kz-muted)]">
-            {WEB_TEXTS.admin.form.collection}
-            <select
-              value={collectionId}
-              onChange={(event) => setCollectionId(event.target.value)}
-              className="mt-1 w-full rounded-xl border border-[var(--kz-border)] bg-[var(--kz-surface-2)] p-2.5 text-xs text-[var(--kz-text)] outline-none"
-            >
-              <option value="">{WEB_TEXTS.admin.form.noCollection}</option>
+          <fieldset className="block font-semibold text-[var(--kz-muted)]">
+            <legend>{WEB_TEXTS.admin.form.collection}</legend>
+            <div className="mt-1 grid max-h-36 gap-1 overflow-y-auto rounded-xl border border-[var(--kz-border)] bg-[var(--kz-surface-2)] p-2">
+              {collections.length === 0 && (
+                <span className="p-2 text-xs font-normal text-[var(--kz-muted)]">
+                  {WEB_TEXTS.admin.form.noCollection}
+                </span>
+              )}
               {collections.map((collection) => (
-                <option key={collection.id} value={collection.id}>
-                  {collection.name}
-                </option>
+                <label key={collection.id} className="flex min-h-11 items-center gap-3 px-2 text-[var(--kz-text)]">
+                  <input
+                    type="checkbox"
+                    checked={collectionIds.includes(String(collection.id))}
+                    onChange={(event) =>
+                      setCollectionIds((current) =>
+                        event.target.checked
+                          ? [...current, String(collection.id)]
+                          : current.filter((id) => id !== String(collection.id))
+                      )
+                    }
+                    className="h-4 w-4 accent-[var(--kz-accent)]"
+                  />
+                  <span>{collection.name}</span>
+                </label>
               ))}
-            </select>
-          </label>
+            </div>
+          </fieldset>
 
           <div>
             <label className="mb-1 block font-semibold text-[var(--kz-muted)]">

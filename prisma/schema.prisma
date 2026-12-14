@@ -15,6 +15,8 @@ model User {
   updatedAt    DateTime       @updatedAt
   favorites    Favorite[]
   watchHistory WatchHistory[]
+  watchProgress WatchProgress[]
+  views        View[]
 
   @@index([joinedAt])
 }
@@ -32,6 +34,7 @@ model Movie {
   language     String         @default("O'zbek tilida") @db.VarChar(128)
   quality      String         @default("HD") @db.VarChar(64)
   duration     Int?
+  fileSize     BigInt?
   posterFileId String?        @db.VarChar(512)
   videoUrl     String?        @db.VarChar(1024)
   isPublished  Boolean        @default(false)
@@ -41,8 +44,11 @@ model Movie {
   addedAt      DateTime       @default(now())
   updatedAt    DateTime       @default(now()) @updatedAt
   collection   Collection?    @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  collectionItems CollectionItem[]
   favorites    Favorite[]
   watchHistory WatchHistory[]
+  watchProgress WatchProgress[]
+  viewRecords View[]
 
   @@index([collectionId])
   @@index([views(sort: Desc)])
@@ -53,23 +59,47 @@ model Movie {
 }
 
 model Collection {
-  id        Int      @id @default(autoincrement())
-  name      String   @unique @db.VarChar(255)
-  createdAt DateTime @default(now())
-  movies    Movie[]
-  series    Series[]
+  id           Int              @id @default(autoincrement())
+  name         String           @unique @db.VarChar(255)
+  coverFileId  String?          @db.VarChar(512)
+  createdAt    DateTime         @default(now())
+  movies       Movie[]
+  series       Series[]
+  items        CollectionItem[]
+}
+
+model CollectionItem {
+  id           Int        @id @default(autoincrement())
+  collectionId Int
+  movieId      Int?
+  seriesId     Int?
+  createdAt    DateTime   @default(now())
+  collection   Collection @relation(fields: [collectionId], references: [id], onDelete: Cascade)
+  movie        Movie?     @relation(fields: [movieId], references: [id], onDelete: Cascade)
+  series       Series?    @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+
+  @@unique([collectionId, movieId])
+  @@unique([collectionId, seriesId])
+  @@index([movieId])
+  @@index([seriesId])
 }
 
 model Series {
-  id           Int         @id @default(autoincrement())
-  code         Int         @unique
-  title        String      @db.VarChar(500)
-  posterFileId String?     @db.VarChar(512)
-  collectionId Int?
-  isPublished  Boolean     @default(true)
-  createdAt    DateTime    @default(now())
-  collection   Collection? @relation(fields: [collectionId], references: [id], onDelete: SetNull)
-  seasons      Season[]
+  id              Int              @id @default(autoincrement())
+  code            Int              @unique
+  title           String           @db.VarChar(500)
+  description     String           @default("") @db.Text
+  aliases         String[]         @default([])
+  posterFileId    String?          @db.VarChar(512)
+  collectionId    Int?
+  isPublished     Boolean          @default(true)
+  views           Int              @default(0)
+  createdAt       DateTime         @default(now())
+  collection      Collection?      @relation(fields: [collectionId], references: [id], onDelete: SetNull)
+  collectionItems CollectionItem[]
+  seasons         Season[]
+  watchProgress   WatchProgress[]
+  viewsByUser     View[]
 
   @@index([collectionId])
   @@index([isPublished, createdAt(sort: Desc)])
@@ -90,12 +120,14 @@ model Episode {
   id               Int      @id @default(autoincrement())
   seasonId         Int
   number           Int
+  title            String   @default("") @db.VarChar(500)
   fileId           String   @db.VarChar(512)
   fileType         String   @default("video") @db.VarChar(32)
   storageMessageId Int?
   duration         Int?
   createdAt        DateTime @default(now())
   season           Season   @relation(fields: [seasonId], references: [id], onDelete: Cascade)
+  watchProgress    WatchProgress[]
 
   @@unique([seasonId, number])
 }
@@ -121,6 +153,39 @@ model WatchHistory {
 
   @@index([userId, watchedAt(sort: Desc)])
   @@index([watchedAt])
+}
+
+model WatchProgress {
+  id           Int       @id @default(autoincrement())
+  userId       BigInt
+  movieId      Int?
+  episodeId    Int?
+  seriesId     Int?
+  watched      Boolean   @default(false)
+  lastOpenedAt DateTime  @default(now())
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  movie        Movie?    @relation(fields: [movieId], references: [id], onDelete: Cascade)
+  episode      Episode?  @relation(fields: [episodeId], references: [id], onDelete: Cascade)
+  series       Series?   @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+
+  @@index([userId, lastOpenedAt(sort: Desc)])
+  @@index([movieId])
+  @@index([episodeId])
+  @@index([seriesId])
+}
+
+model View {
+  id        Int      @id @default(autoincrement())
+  userId    BigInt
+  movieId   Int?
+  seriesId  Int?
+  viewDate  DateTime @db.Date
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  movie     Movie?   @relation(fields: [movieId], references: [id], onDelete: Cascade)
+  series    Series?  @relation(fields: [seriesId], references: [id], onDelete: Cascade)
+
+  @@index([userId, viewDate])
 }
 
 model Channel {

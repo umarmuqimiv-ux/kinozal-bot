@@ -427,14 +427,10 @@ export const TEXTS = {
         `⚠️ Kino qoralamasini bazaga saqlab bo'lmadi. Video qoralama sifatida qo'shilmadi.\n` +
         `Xatolik tafsilotlari Railway loglarida yozildi. Sozlamalarni tekshirib, qayta urinib ko'ring.`,
       backupFailed:
-        `⚠️ Sozlangan zaxira kanaliga video nusxalab bo'lmadi. Kino saqlanmadi.\n` +
-        `Zaxira kanalidan foydalanayotgan bo'lsangiz, botning kanalga xabar joylash huquqini tekshiring.`,
-      saved: (title: string, code: number) =>
-        `✅ <b>Video qabul qilindi va qoralama sifatida saqlandi!</b>\n\n` +
-        `🎬 <b>Nomi:</b> ${escapeHtml(title)}\n` +
-        `🔢 <b>Kodi:</b> <code>${code}</code>\n\n` +
-        `📱 Endi Mini App'dagi <b>Admin -> Yangi yuklangan kinolar</b> bo'limiga kirib poster, tavsif va ma'lumotlarni to'ldirib nashr qiling.`,
-      openAdminMiniApp: `🛠 Mini App'da tahrirlash`,
+        `⚠️ Sozlangan zaxira kanaliga video nusxalab bo'lmadi.\n` +
+        `Video file_id orqali saqlash davom ettiriladi.`,
+      saved: `Saqlandi ✅, Mini App'da to'ldiring`,
+      openAdminMiniApp: `🛠 Mini App'ni ochish`,
     },
   },
 

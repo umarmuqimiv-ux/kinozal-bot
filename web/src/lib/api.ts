@@ -13,6 +13,8 @@ import type {
   MovieItem,
   CatalogCollection,
   CatalogEntry,
+  CatalogProgress,
+  CatalogSearchResult,
   CatalogSeries,
   PublicSeriesDetails,
 } from '../types';
@@ -78,17 +80,25 @@ export const api = {
   listCatalogCollections: () =>
     request<{ items: CatalogCollection[] }>('/catalog/collections?pageSize=40'),
   getCatalogCollection: (id: number) =>
-    request<{ collection: { id: number; name: string }; items: CatalogEntry[] }>(
+    request<{
+      collection: { id: number; name: string; coverFileId: string | null; coverUrl: string | null };
+      items: CatalogEntry[];
+    }>(
       `/catalog/collections/${id}?pageSize=40`
     ),
-  listCatalogSeries: () =>
-    request<{ items: CatalogSeries[] }>('/catalog/series?pageSize=40'),
+  searchCatalog: (query: string) =>
+    request<{ items: CatalogSearchResult[] }>(
+      `/catalog/search?q=${encodeURIComponent(query)}`
+    ),
+  getCatalogProgress: () => request<CatalogProgress>('/library/progress'),
+  listCatalogSeries: (sort: 'newest' | 'top' = 'newest') =>
+    request<{ items: CatalogSeries[] }>(`/catalog/series?pageSize=40&sort=${sort}`),
   getCatalogSeries: (id: number) =>
     request<{ series: PublicSeriesDetails }>(`/catalog/series/${id}`),
   listSeasonEpisodes: (id: number) =>
     request<{
       season: { id: number; number: number; series: { id: number; title: string } };
-      items: Array<{ id: number; number: number; duration: number | null }>;
+      items: Array<{ id: number; number: number; title: string; duration: number | null }>;
     }>(`/catalog/seasons/${id}/episodes?pageSize=40`),
   watchEpisode: (id: number) =>
     request<{ ok: boolean; message: string }>(`/catalog/episodes/${id}/watch`, {
@@ -132,24 +142,63 @@ export const api = {
   adminListSeries: () => request<{ items: AdminSeries[] }>('/admin/series'),
   adminGetSeries: (id: number) =>
     request<{ series: AdminSeriesDetails }>(`/admin/series/${id}`),
-  adminCreateSeries: (title: string, posterFileId?: string | null) =>
+  adminCreateSeries: (
+    title: string,
+    description: string,
+    aliases: string[],
+    posterFileId?: string | null
+  ) =>
     request<{
-      series: { id: number; code: number; title: string; posterFileId: string | null; isPublished: boolean };
+      series: {
+        id: number;
+        code: number;
+        title: string;
+        description: string;
+        aliases: string[];
+        posterFileId: string | null;
+        isPublished: boolean;
+      };
     }>('/admin/series', {
       method: 'POST',
-      body: JSON.stringify({ title, posterFileId }),
+      body: JSON.stringify({ title, description, aliases, posterFileId }),
+    }),
+  adminUpdateSeries: (
+    id: number,
+    payload: { title: string; description: string; aliases: string[]; posterFileId?: string | null }
+  ) =>
+    request<{ series: AdminSeries }>(`/admin/series/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify(payload),
     }),
   adminCreateSeason: (seriesId: number, number: number) =>
     request<{ season: { id: number; number: number } }>(`/admin/series/${seriesId}/seasons`, {
       method: 'POST',
       body: JSON.stringify({ number }),
     }),
-  adminCreateEpisode: (seasonId: number, number: number, sourceMovieId: number) =>
+  adminUpdateSeason: (id: number, number: number) =>
+    request<{ season: { id: number; number: number } }>(`/admin/seasons/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ number }),
+    }),
+  adminUpdateEpisode: (id: number, number: number, title: string) =>
+    request<{ episode: { id: number; seasonId: number; number: number; title: string } }>(
+      `/admin/episodes/${id}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ number, title }),
+      }
+    ),
+  adminCreateEpisode: (
+    seasonId: number,
+    number: number,
+    sourceMovieId: number,
+    title: string
+  ) =>
     request<{ episode: { id: number; seasonId: number; number: number } }>(
       `/admin/seasons/${seasonId}/episodes`,
       {
         method: 'POST',
-        body: JSON.stringify({ number, sourceMovieId }),
+        body: JSON.stringify({ number, sourceMovieId, title }),
       }
     ),
   adminDeleteSeries: (id: number) =>
@@ -161,15 +210,15 @@ export const api = {
   adminListCollections: () => request<{ collections: AdminCollection[] }>('/admin/collections'),
   adminGetCollectionItems: (id: number) =>
     request<AdminCollectionContents>(`/admin/collections/${id}/items`),
-  adminCreateCollection: (name: string) =>
+  adminCreateCollection: (name: string, coverFileId?: string | null) =>
     request<{ collection: AdminCollection }>('/admin/collections', {
       method: 'POST',
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, coverFileId }),
     }),
-  adminRenameCollection: (id: number, name: string) =>
+  adminRenameCollection: (id: number, name: string, coverFileId?: string | null) =>
     request<{ collection: AdminCollection }>(`/admin/collections/${id}`, {
       method: 'PATCH',
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, coverFileId }),
     }),
   adminDeleteCollection: (id: number) =>
     request<{ ok: boolean }>(`/admin/collections/${id}`, { method: 'DELETE' }),
@@ -186,6 +235,14 @@ export const api = {
     const fd = new FormData();
     fd.append('poster', file);
     return request<{ posterFileId: string; posterUrl: string }>('/admin/posters', {
+      method: 'POST',
+      body: fd,
+    });
+  },
+  adminUploadVideo: (file: File) => {
+    const fd = new FormData();
+    fd.append('video', file);
+    return request<{ movie: MovieItem }>('/admin/movies/upload', {
       method: 'POST',
       body: fd,
     });

@@ -11,7 +11,7 @@ export const WEB_TEXTS = {
 
   nav: {
     home: 'Bosh sahifa',
-    catalog: 'Katalog',
+    catalog: 'To‘plamlar',
     search: 'Qidiruv',
     library: "Ro'yxatim",
     admin: 'Admin',
@@ -53,11 +53,19 @@ export const WEB_TEXTS = {
     noSeries: 'Hozircha seriallar yo‘q.',
     noItems: 'Bu to‘plamda hozircha nashr qilingan kontent yo‘q.',
     seasonsTitle: 'Mavsumlar',
+    seasonLabel: (number: number) => `${number}-fasl`,
     episodesTitle: (number: number) => `${number}-mavsum qismlari`,
     episode: (number: number) => `${number}-qism`,
     episodeDuration: (minutes: number) => `${minutes} daqiqa`,
     watchEpisode: 'Qismni Telegramga yuborish',
     episodeSent: 'Qism Telegram chatingizga yuborildi.',
+    movieKind: 'Kino',
+    seriesKind: 'Serial',
+    collectionKind: 'To‘plam',
+    continueTitle: 'Davom ettirish',
+    startOver: 'Boshidan ko‘rish',
+    watched: 'Ko‘rilgan',
+    seriesProgress: (watched: number, total: number) => `${watched}/${total} qism`,
   },
 
   search: {
@@ -69,8 +77,8 @@ export const WEB_TEXTS = {
     sortNewest: 'Yangi',
     sortTop: 'Mashhur',
     resetFilters: 'Tozalash',
-    noResults: "So'rovingiz bo'yicha kino topilmadi.",
-    resultsCount: (count: number) => `${count} ta kino topildi`,
+    noResults: 'Topilmadi.',
+    resultsCount: (count: number) => `${count} ta natija topildi`,
   },
 
   movie: {
@@ -113,10 +121,27 @@ export const WEB_TEXTS = {
     draftHint:
       "Yangi kino qo'shish uchun videoni botning shaxsiy chatiga yuboring — u avtomatik shu yerda paydo bo'ladi.",
     publishedSection: '🎬 Nashr qilingan kinolar',
+    addMovie: {
+      title: 'Kino qo‘shish',
+      button: 'Kino qo‘shish',
+      video: 'Video qoralamasi',
+      chooseVideo: 'Videoni tanlang',
+      directUpload: 'Kichik videoni shu yerda yuklash',
+      directUploadLimit: 'To‘g‘ridan-to‘g‘ri yuklash chegarasi: 20 MB. Katta videoni botga yuboring.',
+      contentType: 'Kontent turi',
+      movieType: 'Kino',
+      episodeType: 'Serial qismi',
+      chooseSeries: 'Serialni tanlang',
+      chooseSeason: 'Mavsumni tanlang',
+      selectSeason: 'Serial va mavsumni tanlang.',
+      noVideo: 'Avval video qoralamasini tanlang yoki yuklang.',
+      save: 'Saqlash',
+    },
     collections: {
       title: "📁 To'plamlar",
       create: "To'plam yaratish",
       namePlaceholder: "To'plam nomi",
+      cover: 'Muqova rasmi (ixtiyoriy)',
       noCollections: "Hozircha to'plamlar yo'q.",
       selectCollection: "To'plamni tanlang",
       rename: "Nomini saqlash",
@@ -135,6 +160,9 @@ export const WEB_TEXTS = {
     series: {
       title: 'Seriallar va qismlar',
       newTitle: 'Serial nomi',
+      description: 'Serial tavsifi',
+      aliases: 'Muqobil nomlar (vergul bilan)',
+      saveDetails: 'Serial ma’lumotlarini saqlash',
       poster: 'Poster (ixtiyoriy)',
       create: 'Serial yaratish',
       noSeries: 'Hozircha seriallar yo‘q.',
@@ -146,6 +174,7 @@ export const WEB_TEXTS = {
       episodes: 'qism',
       addEpisode: 'Qism qo‘shish',
       episodeNumber: 'Qism raqami',
+      episodeTitle: 'Qism nomi',
       videoDraft: 'Botga yuborilgan video qoralamasini tanlang',
       noDrafts: 'Qism videosi uchun avval botga video yuboring.',
       draftUploadHint:
@@ -154,9 +183,12 @@ export const WEB_TEXTS = {
       confirmDeleteSeries: (title: string) =>
         `"${title}" serialini, barcha mavsumlari va qismlari bilan o‘chirishni tasdiqlaysizmi?`,
       deleteSeason: "Mavsumni o‘chirish",
+      editSeasonPrompt: 'Yangi mavsum raqamini kiriting',
       confirmDeleteSeason: (number: number) =>
         `${number}-mavsum va undagi barcha qismlarni o‘chirishni tasdiqlaysizmi?`,
       deleteEpisode: "Qismni o‘chirish",
+      editEpisodeTitlePrompt: 'Qismning yangi nomini kiriting',
+      editEpisodeNumberPrompt: 'Qismning yangi raqamini kiriting',
       confirmDeleteEpisode: (number: number) =>
         `${number}-qismni o‘chirishni tasdiqlaysizmi?`,
     },

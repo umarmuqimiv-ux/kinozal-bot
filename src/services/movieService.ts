@@ -22,7 +22,7 @@ export interface CreateMovieInput {
   isFeatured?: boolean;
 }
 
-export type UpdateMovieInput = Partial<CreateMovieInput>;
+export type UpdateMovieInput = Partial<CreateMovieInput> & { collectionIds?: number[] };
 
 export interface PaginatedMovies {
   items: Movie[];
@@ -39,7 +39,9 @@ export interface SerializedMovie {
   language: string;
   quality: string;
   duration: number | null;
+  fileSize: number | null;
   collectionId: number | null;
+  collectionIds?: number[];
   posterUrl: string | null;
   posterFileId: string | null;
   videoUrl: string | null;
@@ -49,11 +51,12 @@ export interface SerializedMovie {
   views: number;
   addedAt: string;
   isFavorite?: boolean;
+  isWatched?: boolean;
 }
 
 export function serializeMovie(
   movie: Movie,
-  options?: { isFavorite?: boolean }
+  options?: { isFavorite?: boolean; isWatched?: boolean; collectionIds?: number[] }
 ): SerializedMovie {
   return {
     id: movie.id,
@@ -65,7 +68,9 @@ export function serializeMovie(
     language: movie.language,
     quality: movie.quality,
     duration: movie.duration,
+    fileSize: movie.fileSize === null ? null : Number(movie.fileSize),
     collectionId: movie.collectionId,
+    collectionIds: options?.collectionIds ?? (movie.collectionId === null ? [] : [movie.collectionId]),
     posterUrl: movie.posterFileId ? `/api/posters/${encodeURIComponent(movie.posterFileId)}` : null,
     posterFileId: movie.posterFileId,
     videoUrl: movie.videoUrl,
@@ -75,7 +80,16 @@ export function serializeMovie(
     views: movie.views,
     addedAt: movie.addedAt.toISOString(),
     ...(options?.isFavorite !== undefined ? { isFavorite: options.isFavorite } : {}),
+    ...(options?.isWatched !== undefined ? { isWatched: options.isWatched } : {}),
   };
+}
+
+export async function isMovieWatched(userId: bigint, movieId: number): Promise<boolean> {
+  const progress = await prisma.watchProgress.findFirst({
+    where: { userId, movieId, watched: true },
+    select: { id: true },
+  });
+  return progress !== null;
 }
 
 export function extractUniqueGenres(rawGenres: string[]): string[] {
@@ -123,17 +137,34 @@ export async function incrementMovieViews(code: number): Promise<Movie> {
   });
 }
 
-export async function recordWatchAndIncrement(movieId: number, userId: bigint): Promise<Movie> {
-  const [movie] = await prisma.$transaction([
-    prisma.movie.update({
-      where: { id: movieId },
-      data: { views: { increment: 1 } },
-    }),
-    prisma.watchHistory.create({
-      data: { userId, movieId },
-    }),
-  ]);
-  return movie;
+export async function recordMovieWatch(movieId: number, userId: bigint): Promise<Movie> {
+  const now = new Date();
+  const viewDate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  return prisma.$transaction(async (tx) => {
+    const newDailyView = await tx.$executeRaw`
+      INSERT INTO "View" ("userId", "movieId", "viewDate")
+      VALUES (${userId}, ${movieId}, ${viewDate})
+      ON CONFLICT ("userId", "movieId", "viewDate")
+      WHERE "movieId" IS NOT NULL
+      DO NOTHING
+    `;
+    if (newDailyView > 0) {
+      await tx.movie.update({
+        where: { id: movieId },
+        data: { views: { increment: 1 } },
+      });
+    }
+
+    await tx.$executeRaw`
+      INSERT INTO "WatchProgress" ("userId", "movieId", "watched", "lastOpenedAt")
+      VALUES (${userId}, ${movieId}, true, ${now})
+      ON CONFLICT ("userId", "movieId")
+      WHERE "movieId" IS NOT NULL
+      DO UPDATE SET "watched" = true, "lastOpenedAt" = EXCLUDED."lastOpenedAt"
+    `;
+    await tx.watchHistory.create({ data: { userId, movieId } });
+    return tx.movie.findUniqueOrThrow({ where: { id: movieId } });
+  });
 }
 
 export async function createDraftMovieFromBot(params: {
@@ -141,6 +172,7 @@ export async function createDraftMovieFromBot(params: {
   fileType: 'video' | 'document';
   title: string;
   durationSec?: number;
+  fileSize?: number;
   storageMessageId?: number | null;
 }): Promise<Movie> {
   const code = await getNextAvailableCode();
@@ -160,6 +192,7 @@ export async function createDraftMovieFromBot(params: {
       language: "O'zbek tilida",
       quality: 'HD',
       duration: durationMinutes,
+      fileSize: params.fileSize === undefined ? null : BigInt(params.fileSize),
       isPublished: false,
       isFeatured: false,
     },
@@ -214,16 +247,29 @@ export async function updateMovie(code: number, input: UpdateMovieInput): Promis
 
 export async function updateMovieById(id: number, input: UpdateMovieInput): Promise<Movie> {
   return prisma.$transaction(async (tx) => {
+    const { collectionIds, ...movieData } = input;
     if (input.isFeatured) {
       await tx.movie.updateMany({
         where: { isFeatured: true, NOT: { id } },
         data: { isFeatured: false },
       });
     }
-    return tx.movie.update({
+    const movie = await tx.movie.update({
       where: { id },
-      data: input,
+      data: {
+        ...movieData,
+        ...(collectionIds !== undefined ? { collectionId: null } : {}),
+      },
     });
+    if (collectionIds !== undefined) {
+      await tx.collectionItem.deleteMany({ where: { movieId: id } });
+      if (collectionIds.length > 0) {
+        await tx.collectionItem.createMany({
+          data: collectionIds.map((collectionId) => ({ collectionId, movieId: id })),
+        });
+      }
+    }
+    return movie;
   });
 }
 
@@ -465,8 +511,15 @@ export async function listAdminMovies(status: 'all' | 'draft' | 'published' = 'a
     where,
     orderBy: [{ isPublished: 'asc' }, { addedAt: 'desc' }],
     take: 200,
+    include: {
+      collectionItems: { select: { collectionId: true } },
+    },
   });
-  return movies.map((m) => serializeMovie(m));
+  return movies.map((movie) =>
+    serializeMovie(movie, {
+      collectionIds: movie.collectionItems.map((item) => item.collectionId),
+    })
+  );
 }
 
 export async function getMovieStats(): Promise<{

@@ -1,4 +1,4 @@
-import { Film, Eye } from 'lucide-react';
+import { Check, Film, Eye } from 'lucide-react';
 import type { MovieItem } from '../types';
 import { hapticImpact } from '../lib/telegram';
 
@@ -42,6 +42,11 @@ export function MovieCard({ movie, onSelect, compact = false }: MovieCardProps) 
         <div className="absolute left-2 top-2 rounded-md bg-black/75 px-1.5 py-0.5 text-[10px] font-bold tracking-wide text-white backdrop-blur-sm">
           {movie.quality}
         </div>
+        {movie.isWatched && (
+          <span className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-white shadow">
+            <Check className="h-4 w-4" />
+          </span>
+        )}
 
         <div className="absolute bottom-2 left-2 right-2 flex items-center justify-between text-[11px] font-medium text-zinc-200">
           <span>{movie.year}</span>

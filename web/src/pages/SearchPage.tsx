@@ -1,18 +1,24 @@
 import { useEffect, useState } from 'react';
-import { Search, SlidersHorizontal, X } from 'lucide-react';
-import type { HomeFeed, MovieItem } from '../types';
+import { Film, FolderOpen, Search, SlidersHorizontal, Tv, X } from 'lucide-react';
+import type { CatalogSearchResult, HomeFeed } from '../types';
 import { WEB_TEXTS } from '../texts';
 import { api } from '../lib/api';
-import { MovieCard } from '../components/MovieCard';
 import { GridSkeleton } from '../components/Skeletons';
 import { hapticSelection } from '../lib/telegram';
 
 interface SearchPageProps {
   filtersMeta: HomeFeed['filters'] | null;
-  onSelectMovie: (movie: MovieItem) => void;
+  onSelectMovie: (movieId: number) => void;
+  onSelectSeries: (seriesId: number) => void;
+  onSelectCollection: (collectionId: number) => void;
 }
 
-export function SearchPage({ filtersMeta, onSelectMovie }: SearchPageProps) {
+export function SearchPage({
+  filtersMeta,
+  onSelectMovie,
+  onSelectSeries,
+  onSelectCollection,
+}: SearchPageProps) {
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [genre, setGenre] = useState('');
@@ -21,9 +27,19 @@ export function SearchPage({ filtersMeta, onSelectMovie }: SearchPageProps) {
   const [sort, setSort] = useState<'newest' | 'top'>('newest');
   const [showFilters, setShowFilters] = useState(false);
 
-  const [movies, setMovies] = useState<MovieItem[]>([]);
+  const [results, setResults] = useState<CatalogSearchResult[]>([]);
   const [totalItems, setTotalItems] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [watchedMovieIds, setWatchedMovieIds] = useState<Set<number>>(new Set());
+
+  useEffect(() => {
+    api.getCatalogProgress()
+      .then((progress) =>
+        setWatchedMovieIds(new Set(progress.movies.filter((item) => item.watched).map((item) => item.movie.id)))
+      )
+      .catch((err: unknown) => console.error('[KinoZal search] failed to load watch progress', err));
+  }, []);
 
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQuery(query.trim()), 300);
@@ -33,26 +49,48 @@ export function SearchPage({ filtersMeta, onSelectMovie }: SearchPageProps) {
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setSearchError(null);
 
-    api
-      .searchMovies({
-        q: debouncedQuery || undefined,
-        genre: genre || undefined,
-        year: year ? Number(year) : undefined,
-        language: language || undefined,
-        sort,
-        page: 1,
-        pageSize: 32,
-      })
+    const request = debouncedQuery && !genre && !year && !language
+      ? api.searchCatalog(debouncedQuery).then((res) => ({
+          items: res.items,
+          total: res.items.length,
+        }))
+      : api.searchMovies({
+          q: debouncedQuery || undefined,
+          genre: genre || undefined,
+          year: year ? Number(year) : undefined,
+          language: language || undefined,
+          sort,
+          page: 1,
+          pageSize: 32,
+        }).then((res) => ({
+          items: res.items.map((movie): CatalogSearchResult => ({
+            id: movie.id,
+            kind: 'movie',
+            code: movie.code,
+            title: movie.title,
+            posterFileId: movie.posterFileId,
+            posterUrl: movie.posterUrl,
+            createdAt: movie.addedAt,
+          })),
+          total: res.meta.totalItems,
+        }));
+
+    request
       .then((res) => {
         if (!active) return;
-        setMovies(res.items);
-        setTotalItems(res.meta.totalItems);
+        setResults(res.items.map((item) => ({
+          ...item,
+          isWatched: item.kind === 'movie' && watchedMovieIds.has(item.id),
+        })));
+        setTotalItems(res.total);
       })
-      .catch(() => {
+      .catch((err: unknown) => {
         if (!active) return;
-        setMovies([]);
+        setResults([]);
         setTotalItems(0);
+        setSearchError(err instanceof Error ? err.message : WEB_TEXTS.auth.errorTitle);
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -61,7 +99,7 @@ export function SearchPage({ filtersMeta, onSelectMovie }: SearchPageProps) {
     return () => {
       active = false;
     };
-  }, [debouncedQuery, genre, year, language, sort]);
+  }, [debouncedQuery, genre, year, language, sort, watchedMovieIds]);
 
   const hasActiveFilters = Boolean(genre || year || language);
 
@@ -197,17 +235,66 @@ export function SearchPage({ filtersMeta, onSelectMovie }: SearchPageProps) {
         </p>
       )}
 
+      {searchError && (
+        <p role="alert" className="mx-4 rounded-xl bg-red-500/10 p-3 text-xs text-red-300">
+          {searchError}
+        </p>
+      )}
+
       {loading ? (
         <GridSkeleton />
-      ) : movies.length === 0 ? (
+      ) : results.length === 0 ? (
         <div className="px-6 py-16 text-center text-sm text-[var(--kz-muted)]">
           {WEB_TEXTS.search.noResults}
         </div>
       ) : (
         <div className="grid grid-cols-2 gap-3 px-4 sm:grid-cols-3">
-          {movies.map((movie) => (
-            <MovieCard key={movie.id} movie={movie} onSelect={onSelectMovie} />
-          ))}
+          {results.map((item) => {
+            const Icon = item.kind === 'movie' ? Film : item.kind === 'series' ? Tv : FolderOpen;
+            const select = () => {
+              if (item.kind === 'movie') onSelectMovie(item.id);
+              else if (item.kind === 'series') onSelectSeries(item.id);
+              else onSelectCollection(item.id);
+            };
+            return (
+              <button
+                key={`${item.kind}-${item.id}`}
+                type="button"
+                onClick={select}
+                className="group min-w-0 overflow-hidden rounded-2xl border border-[var(--kz-border)] bg-[var(--kz-surface)] text-left transition-transform active:scale-[0.98]"
+              >
+                <div className="relative aspect-[2/3] overflow-hidden bg-[var(--kz-surface-2)]">
+                  {item.posterUrl ? (
+                    <img
+                      src={item.posterUrl}
+                      alt={item.title}
+                      loading="lazy"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full items-center justify-center text-[var(--kz-accent)]">
+                      <Icon className="h-8 w-8" />
+                    </div>
+                  )}
+                  <span className="absolute left-2 top-2 rounded-full bg-black/70 px-2 py-1 text-[10px] font-bold text-white">
+                    {item.kind === 'movie'
+                      ? WEB_TEXTS.catalog.movieKind
+                      : item.kind === 'series'
+                        ? WEB_TEXTS.catalog.seriesKind
+                        : WEB_TEXTS.catalog.collectionKind}
+                  </span>
+                  {item.isWatched && (
+                    <span className="absolute right-2 top-2 flex h-6 w-6 items-center justify-center rounded-full bg-emerald-500 text-white">
+                      ✓
+                    </span>
+                  )}
+                </div>
+                <p className="line-clamp-2 p-2.5 text-xs font-bold text-[var(--kz-text)]">
+                  {item.title}
+                </p>
+              </button>
+            );
+          })}
         </div>
       )}
     </div>

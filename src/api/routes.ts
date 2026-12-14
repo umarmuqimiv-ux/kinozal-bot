@@ -1,12 +1,13 @@
 import { Router, type Request, type Response } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import type { Bot } from 'grammy';
+import { InputFile, type Bot } from 'grammy';
 import type { AppConfig } from '../config';
 import type { BotContext } from '../types';
 import { createAdminOnlyApiMiddleware, createTelegramAuthMiddleware } from './middleware';
 import {
   deleteMovieById,
+  createDraftMovieFromBot,
   getDailyActivityStats,
   getHomeFeed,
   getMovieByCode,
@@ -15,9 +16,10 @@ import {
   getUserFavorites,
   getUserWatchHistory,
   isMovieFavorited,
+  isMovieWatched,
   listAdminMovies,
   queryPublishedMovies,
-  recordWatchAndIncrement,
+  recordMovieWatch,
   serializeMovie,
   toggleFavorite,
   updateMovieById,
@@ -43,6 +45,8 @@ import {
   createSeason,
   createCollection,
   createSeries,
+  addMovieToCollection,
+  addSeriesToCollection,
   deleteEpisode,
   deleteCollection,
   deleteSeason,
@@ -65,9 +69,15 @@ import {
   listPublicCollections,
   listPublicEpisodes,
   listPublicSeries,
+  searchPublicCatalog,
+  recordEpisodeWatch,
+  getUserCatalogProgress,
   renameCollection,
-  setMovieCollection,
-  setSeriesCollection,
+  removeMovieFromCollection,
+  removeSeriesFromCollection,
+  updateSeriesById,
+  updateSeasonById,
+  updateEpisodeById,
 } from '../services/catalogService';
 
 class UploadValidationError extends Error {
@@ -82,6 +92,21 @@ const uploadMemory = multer({
       cb(null, true);
     } else {
       cb(new UploadValidationError('Faqat JPG, PNG yoki WEBP rasm yuklash mumkin.'));
+    }
+  },
+});
+
+const uploadVideoMemory = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 20 * 1024 * 1024 },
+  fileFilter: (_req, file, cb) => {
+    if (
+      file.mimetype.startsWith('video/') ||
+      /\.(mp4|mkv|avi|mov|webm|m4v)$/i.test(file.originalname)
+    ) {
+      cb(null, true);
+    } else {
+      cb(new UploadValidationError('Faqat video fayl yuklash mumkin.'));
     }
   },
 });
@@ -118,6 +143,7 @@ const updateMovieSchema = z.object({
   isPublished: z.boolean().optional(),
   isFeatured: z.boolean().optional(),
   collectionId: z.number().int().positive().nullable().optional(),
+  collectionIds: z.array(z.number().int().positive()).max(100).optional(),
 });
 
 const banUserSchema = z.object({
@@ -135,6 +161,7 @@ const broadcastSchema = z.object({
 
 const collectionSchema = z.object({
   name: z.string().trim().min(1).max(255),
+  coverFileId: z.string().trim().min(5).max(512).nullable().optional(),
 });
 
 const collectionItemSchema = z.object({
@@ -144,15 +171,25 @@ const collectionItemSchema = z.object({
 
 const createSeriesSchema = z.object({
   title: z.string().trim().min(1).max(500),
+  description: z.string().trim().max(4000).optional(),
+  aliases: z.array(z.string().trim().min(1).max(255)).max(30).optional(),
   posterFileId: z.string().trim().min(5).max(512).nullable().optional(),
 });
+
+const updateSeriesSchema = createSeriesSchema.partial();
 
 const seasonSchema = z.object({
   number: z.coerce.number().int().min(1).max(1000),
 });
 
+const episodeUpdateSchema = z.object({
+  number: z.coerce.number().int().min(1).max(10000),
+  title: z.string().trim().min(1).max(500),
+});
+
 const episodeSchema = z.object({
   number: z.coerce.number().int().min(1).max(10000),
+  title: z.string().trim().min(1).max(500),
   sourceMovieId: z.coerce.number().int().positive(),
 });
 
@@ -298,6 +335,28 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
     });
   });
 
+  router.get('/catalog/search', async (req: Request, res: Response) => {
+    const parsed = z.object({ q: z.string().trim().min(1).max(120) }).safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Qidiruv so‘rovi noto‘g‘ri.' });
+      return;
+    }
+    const items = await searchPublicCatalog(parsed.data.q);
+    res.json({
+      items: items.map((item) => ({
+        ...item,
+        createdAt: item.createdAt.toISOString(),
+        posterUrl: item.posterFileId
+          ? `/api/posters/${encodeURIComponent(item.posterFileId)}`
+          : null,
+      })),
+    });
+  });
+
+  router.get('/library/progress', async (req: Request, res: Response) => {
+    res.json(await getUserCatalogProgress(req.tgUser!.id));
+  });
+
   router.get('/catalog/collections', async (req: Request, res: Response) => {
     const parsed = moviesQuerySchema.safeParse(req.query);
     if (!parsed.success) {
@@ -308,7 +367,15 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
       parsed.data.page,
       parsed.data.pageSize
     );
-    res.json({ items, meta });
+    res.json({
+      items: items.map((collection) => ({
+        ...collection,
+        coverUrl: collection.coverFileId
+          ? `/api/posters/${encodeURIComponent(collection.coverFileId)}`
+          : null,
+      })),
+      meta,
+    });
   });
 
   router.get('/catalog/collections/:id', async (req: Request, res: Response) => {
@@ -332,7 +399,21 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
       parsed.data.page,
       parsed.data.pageSize
     );
-    res.json({ collection, items, meta });
+    res.json({
+      collection: {
+        ...collection,
+        coverUrl: collection.coverFileId
+          ? `/api/posters/${encodeURIComponent(collection.coverFileId)}`
+          : null,
+      },
+      items: items.map((item) => ({
+        ...item,
+        posterUrl: item.posterFileId
+          ? `/api/posters/${encodeURIComponent(item.posterFileId)}`
+          : null,
+      })),
+      meta,
+    });
   });
 
   router.get('/catalog/series', async (req: Request, res: Response) => {
@@ -340,6 +421,7 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
       page: z.coerce.number().int().min(1).default(1),
       pageSize: z.coerce.number().int().min(1).max(40).default(16),
       collectionId: z.coerce.number().int().positive().optional(),
+      sort: z.enum(['newest', 'top']).default('newest'),
     }).safeParse(req.query);
     if (!parsed.success) {
       res.status(400).json({ error: 'Noto‘g‘ri serial qidiruv parametrlari.' });
@@ -348,7 +430,8 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
     const { items, meta } = await listPublicSeries(
       parsed.data.page,
       parsed.data.pageSize,
-      parsed.data.collectionId
+      parsed.data.collectionId,
+      parsed.data.sort
     );
     res.json({
       items: items.map((series) => ({
@@ -408,9 +491,10 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
     );
     res.json({
       season: { id: season.id, number: season.number, series: { id: season.series.id, title: season.series.title } },
-      items: items.map(({ id: episodeId, number, duration }) => ({
+      items: items.map(({ id: episodeId, number, title, duration }) => ({
         id: episodeId,
         number,
+        title,
         duration,
       })),
       meta,
@@ -445,6 +529,7 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
       res.status(502).json({ error: 'Qismni Telegram chatga yuborib bo‘lmadi.' });
       return;
     }
+    await recordEpisodeWatch(episode.id, series.id, req.tgUser!.id);
     res.json({ ok: true, message: 'Qism Telegram chatingizga yuborildi.' });
   });
 
@@ -462,8 +547,11 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
       return;
     }
 
-    const isFavorite = await isMovieFavorited(req.tgUser!.id, movie.id);
-    res.json({ movie: serializeMovie(movie, { isFavorite }) });
+    const [isFavorite, isWatched] = await Promise.all([
+      isMovieFavorited(req.tgUser!.id, movie.id),
+      isMovieWatched(req.tgUser!.id, movie.id),
+    ]);
+    res.json({ movie: serializeMovie(movie, { isFavorite, isWatched }) });
   });
 
   // Watch movie -> sends Telegram video via file_id + records watch history
@@ -510,7 +598,7 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
       return;
     }
 
-    const updated = await recordWatchAndIncrement(movie.id, user.id);
+    const updated = await recordMovieWatch(movie.id, user.id);
     res.json({
       ok: true,
       views: updated.views,
@@ -554,7 +642,14 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
 
   adminRouter.get('/collections', async (_req: Request, res: Response) => {
     const collections = await listAdminCollections();
-    res.json({ collections });
+    res.json({
+      collections: collections.map((collection) => ({
+        ...collection,
+        coverUrl: collection.coverFileId
+          ? `/api/posters/${encodeURIComponent(collection.coverFileId)}`
+          : null,
+      })),
+    });
   });
 
   adminRouter.post('/collections', async (req: Request, res: Response) => {
@@ -567,7 +662,7 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
       res.status(409).json({ error: 'Bunday nomli to‘plam allaqachon mavjud.' });
       return;
     }
-    const collection = await createCollection(parsed.data.name);
+    const collection = await createCollection(parsed.data.name, parsed.data.coverFileId);
     logger.info('Admin created collection', {
       userId: req.tgUser!.id.toString(),
       collectionId: collection.id,
@@ -606,7 +701,11 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
       res.status(409).json({ error: 'Bunday nomli to‘plam allaqachon mavjud.' });
       return;
     }
-    const collection = await renameCollection(id, parsed.data.name);
+    const collection = await renameCollection(
+      id,
+      parsed.data.name,
+      parsed.data.coverFileId
+    );
     res.json({ collection });
   });
 
@@ -629,7 +728,11 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
         res.status(404).json({ error: 'Kino kodi topilmadi.' });
         return;
       }
-      await setMovieCollection(movie.code, id);
+      if (collection.movies.some((item) => item.id === movie.id)) {
+        res.status(409).json({ error: 'Kino bu to‘plamga allaqachon qo‘shilgan.' });
+        return;
+      }
+      await addMovieToCollection(id, movie.id);
       res.json({ ok: true });
       return;
     }
@@ -639,7 +742,11 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
       res.status(404).json({ error: 'Serial kodi topilmadi.' });
       return;
     }
-    await setSeriesCollection(series.code, id);
+    if (collection.series.some((item) => item.id === series.id)) {
+      res.status(409).json({ error: 'Serial bu to‘plamga allaqachon qo‘shilgan.' });
+      return;
+    }
+    await addSeriesToCollection(id, series.id);
     res.json({ ok: true });
   });
 
@@ -659,18 +766,18 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
 
     if (kind === 'movie') {
       const movie = await getMovieByCode(code);
-      if (!movie || movie.collectionId !== id) {
+      if (!movie || !collection.movies.some((item) => item.id === movie.id)) {
         res.status(404).json({ error: 'Kino bu to‘plamda topilmadi.' });
         return;
       }
-      await setMovieCollection(code, null);
+      await removeMovieFromCollection(id, movie.id);
     } else {
       const series = await getSeriesByCode(code);
-      if (!series || series.collectionId !== id) {
+      if (!series || !collection.series.some((item) => item.id === series.id)) {
         res.status(404).json({ error: 'Serial bu to‘plamda topilmadi.' });
         return;
       }
-      await setSeriesCollection(code, null);
+      await removeSeriesFromCollection(id, series.id);
     }
     res.json({ ok: true });
   });
@@ -734,6 +841,8 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
         id: series.id,
         code: series.code,
         title: series.title,
+        description: series.description,
+        aliases: series.aliases,
         posterFileId: series.posterFileId,
         isPublished: series.isPublished,
         seasons: series.seasons.map((season) => ({
@@ -742,9 +851,39 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
           episodes: season.episodes.map((episode) => ({
             id: episode.id,
             number: episode.number,
+            title: episode.title,
             duration: episode.duration,
           })),
         })),
+      },
+    });
+  });
+
+  adminRouter.patch('/series/:id', async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    const parsed = updateSeriesSchema.safeParse(req.body);
+    if (!id || !parsed.success) {
+      res.status(400).json({ error: 'Serial ma’lumotlari noto‘g‘ri.' });
+      return;
+    }
+    if (!(await getAdminSeriesById(id))) {
+      res.status(404).json({ error: 'Serial topilmadi.' });
+      return;
+    }
+    const series = await updateSeriesById(id, parsed.data);
+    logger.info('Admin updated series', {
+      userId: req.tgUser!.id.toString(),
+      seriesId: id,
+    });
+    res.json({
+      series: {
+        id: series.id,
+        code: series.code,
+        title: series.title,
+        description: series.description,
+        aliases: series.aliases,
+        posterFileId: series.posterFileId,
+        isPublished: series.isPublished,
       },
     });
   });
@@ -775,6 +914,27 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
     res.status(201).json({ season });
   });
 
+  adminRouter.patch('/seasons/:id', async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    const parsed = seasonSchema.safeParse(req.body);
+    if (!id || !parsed.success) {
+      res.status(400).json({ error: 'Mavsum ma’lumotlari noto‘g‘ri.' });
+      return;
+    }
+    const existing = await getAdminSeasonById(id);
+    if (!existing) {
+      res.status(404).json({ error: 'Mavsum topilmadi.' });
+      return;
+    }
+    const duplicate = await getAdminSeason(existing.seriesId, parsed.data.number);
+    if (duplicate && duplicate.id !== id) {
+      res.status(409).json({ error: 'Bu mavsum raqami allaqachon ishlatilgan.' });
+      return;
+    }
+    const season = await updateSeasonById(id, parsed.data.number);
+    res.json({ season });
+  });
+
   adminRouter.post('/seasons/:id/episodes', async (req: Request, res: Response) => {
     const seasonId = parseIdParam(req.params.id);
     const parsed = episodeSchema.safeParse(req.body);
@@ -801,6 +961,7 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
     const episode = await createEpisode({
       seasonId,
       number: parsed.data.number,
+      title: parsed.data.title,
       fileId: sourceMovie.fileId,
       fileType: sourceMovie.fileType === 'document' ? 'document' : 'video',
       storageMessageId: sourceMovie.storageMessageId,
@@ -814,7 +975,35 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
       number: episode.number,
     });
     res.status(201).json({
-      episode: { id: episode.id, seasonId: episode.seasonId, number: episode.number },
+      episode: {
+        id: episode.id,
+        seasonId: episode.seasonId,
+        number: episode.number,
+        title: episode.title,
+      },
+    });
+  });
+
+  adminRouter.patch('/episodes/:id', async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    const parsed = episodeUpdateSchema.safeParse(req.body);
+    if (!id || !parsed.success) {
+      res.status(400).json({ error: 'Qism ma’lumotlari noto‘g‘ri.' });
+      return;
+    }
+    const existing = await getAdminEpisodeById(id);
+    if (!existing) {
+      res.status(404).json({ error: 'Qism topilmadi.' });
+      return;
+    }
+    const duplicate = await getAdminEpisode(existing.seasonId, parsed.data.number);
+    if (duplicate && duplicate.id !== id) {
+      res.status(409).json({ error: 'Bu qism raqami allaqachon ishlatilgan.' });
+      return;
+    }
+    const episode = await updateEpisodeById(id, parsed.data);
+    res.json({
+      episode: { id: episode.id, seasonId: episode.seasonId, number: episode.number, title: episode.title },
     });
   });
 
@@ -910,6 +1099,71 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
     });
   });
 
+  adminRouter.post(
+    '/movies/upload',
+    uploadVideoMemory.single('video'),
+    async (req: Request, res: Response) => {
+      if (!req.file) {
+        res.status(400).json({ error: 'Video fayl tanlanmadi.' });
+        return;
+      }
+
+      let sent: Awaited<ReturnType<typeof bot.api.sendVideo>>;
+      try {
+        sent = await bot.api.sendVideo(
+          Number(req.tgUser!.id),
+          new InputFile(req.file.buffer, req.file.originalname || 'kino.mp4'),
+          { disable_notification: true }
+        );
+      } catch (error) {
+        logger.error('Mini App direct video upload to Telegram failed', error, {
+          userId: req.tgUser!.id.toString(),
+          size: req.file.size,
+        });
+        res.status(502).json({ error: 'Videoni Telegramga yuklab bo‘lmadi.' });
+        return;
+      }
+
+      const video = sent.video;
+      if (!video) {
+        await bot.api.deleteMessage(Number(req.tgUser!.id), sent.message_id).catch(() => undefined);
+        res.status(502).json({ error: 'Telegram video file_id qaytarmadi.' });
+        return;
+      }
+
+      await bot.api.deleteMessage(Number(req.tgUser!.id), sent.message_id).catch((error: unknown) => {
+        logger.warn('Could not remove temporary direct video upload message', {
+          userId: req.tgUser!.id.toString(),
+          messageId: sent.message_id,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      });
+
+      try {
+        const draft = await createDraftMovieFromBot({
+          fileId: video.file_id,
+          fileType: 'video',
+          title: req.file.originalname.replace(/\.[^.]+$/, '').slice(0, 120) || 'Yangi kino',
+          durationSec: video.duration,
+          fileSize: video.file_size ?? req.file.size,
+        });
+        logger.info('Admin direct Mini App upload saved as draft', {
+          userId: req.tgUser!.id.toString(),
+          movieId: draft.id,
+          code: draft.code,
+          fileSize: draft.fileSize?.toString() ?? null,
+        });
+        res.status(201).json({ movie: serializeMovie(draft) });
+      } catch (error) {
+        logger.error('Failed to persist direct Mini App video upload', error, {
+          userId: req.tgUser!.id.toString(),
+          messageId: sent.message_id,
+        });
+        res.status(500).json({ error: 'Video Telegramga yuklandi, ammo qoralama bazaga saqlanmadi.' });
+      }
+    }
+  );
+
   adminRouter.patch('/movies/:id', async (req: Request, res: Response) => {
     const id = parseIdParam(req.params.id);
     if (!id) {
@@ -944,6 +1198,15 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
       const collection = await getAdminCollectionContents(data.collectionId);
       if (!collection) {
         res.status(404).json({ error: 'Tanlangan to‘plam topilmadi.' });
+        return;
+      }
+    }
+    if (data.collectionIds !== undefined) {
+      const collections = await listAdminCollections();
+      if (data.collectionIds.some((collectionId) =>
+        !collections.some((collection) => collection.id === collectionId)
+      )) {
+        res.status(404).json({ error: 'Tanlangan to‘plamlardan biri topilmadi.' });
         return;
       }
     }

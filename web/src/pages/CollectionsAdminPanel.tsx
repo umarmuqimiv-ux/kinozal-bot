@@ -10,7 +10,9 @@ export function CollectionsAdminPanel() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [contents, setContents] = useState<AdminCollectionContents | null>(null);
   const [newCollectionName, setNewCollectionName] = useState('');
+  const [newCover, setNewCover] = useState<File | null>(null);
   const [renameName, setRenameName] = useState('');
+  const [renameCover, setRenameCover] = useState<File | null>(null);
   const [itemCode, setItemCode] = useState('');
   const [itemKind, setItemKind] = useState<'movie' | 'series'>('movie');
   const [loading, setLoading] = useState(true);
@@ -73,8 +75,12 @@ export function CollectionsAdminPanel() {
     setSaving(true);
     setError(null);
     try {
-      const result = await api.adminCreateCollection(name);
+      const coverFileId = newCover
+        ? (await api.adminUploadPoster(newCover)).posterFileId
+        : null;
+      const result = await api.adminCreateCollection(name, coverFileId);
       setNewCollectionName('');
+      setNewCover(null);
       setSelectedId(result.collection.id);
       setRenameName(result.collection.name);
       await loadCollections();
@@ -97,7 +103,11 @@ export function CollectionsAdminPanel() {
     setSaving(true);
     setError(null);
     try {
-      await api.adminRenameCollection(contents.collection.id, name);
+      const coverFileId = renameCover
+        ? (await api.adminUploadPoster(renameCover)).posterFileId
+        : contents.collection.coverFileId;
+      await api.adminRenameCollection(contents.collection.id, name, coverFileId);
+      setRenameCover(null);
       await loadCollections();
       await loadContents();
       hapticNotification('success');
@@ -189,24 +199,35 @@ export function CollectionsAdminPanel() {
 
       <form
         onSubmit={handleCreate}
-        className="flex gap-2 rounded-2xl border border-[var(--kz-border)] bg-[var(--kz-surface)] p-3"
+        className="space-y-2 rounded-2xl border border-[var(--kz-border)] bg-[var(--kz-surface)] p-3"
       >
-        <input
-          value={newCollectionName}
-          onChange={(event) => setNewCollectionName(event.target.value)}
-          maxLength={255}
-          required
-          placeholder={WEB_TEXTS.admin.collections.namePlaceholder}
-          className="min-w-0 flex-1 rounded-xl border border-[var(--kz-border)] bg-[var(--kz-surface-2)] px-3 py-2 text-xs text-[var(--kz-text)] outline-none"
-        />
-        <button
-          type="submit"
-          disabled={saving}
-          className="flex shrink-0 items-center gap-1 rounded-xl bg-[var(--kz-accent)] px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
-        >
-          <Plus className="h-4 w-4" />
-          {WEB_TEXTS.admin.collections.create}
-        </button>
+        <div className="flex gap-2">
+          <input
+            value={newCollectionName}
+            onChange={(event) => setNewCollectionName(event.target.value)}
+            maxLength={255}
+            required
+            placeholder={WEB_TEXTS.admin.collections.namePlaceholder}
+            className="min-w-0 flex-1 rounded-xl border border-[var(--kz-border)] bg-[var(--kz-surface-2)] px-3 py-2 text-xs text-[var(--kz-text)] outline-none"
+          />
+          <button
+            type="submit"
+            disabled={saving}
+            className="flex shrink-0 items-center gap-1 rounded-xl bg-[var(--kz-accent)] px-3 py-2 text-xs font-bold text-white disabled:opacity-50"
+          >
+            <Plus className="h-4 w-4" />
+            {WEB_TEXTS.admin.collections.create}
+          </button>
+        </div>
+        <label className="block text-[11px] text-[var(--kz-muted)]">
+          {WEB_TEXTS.admin.collections.cover}
+          <input
+            type="file"
+            accept="image/jpeg,image/png,image/webp"
+            onChange={(event) => setNewCover(event.target.files?.[0] ?? null)}
+            className="mt-1 block w-full"
+          />
+        </label>
       </form>
 
       {loading ? (
@@ -222,6 +243,7 @@ export function CollectionsAdminPanel() {
               onClick={() => {
                 setSelectedId(collection.id);
                 setRenameName(collection.name);
+                setRenameCover(null);
               }}
               className={`shrink-0 rounded-xl border px-3 py-2 text-left text-xs ${
                 selectedId === collection.id
@@ -256,7 +278,8 @@ export function CollectionsAdminPanel() {
             </button>
           </div>
 
-          <form onSubmit={handleRename} className="flex gap-2">
+          <form onSubmit={handleRename} className="space-y-2">
+            <div className="flex gap-2">
             <input
               value={renameName}
               onChange={(event) => setRenameName(event.target.value)}
@@ -272,6 +295,16 @@ export function CollectionsAdminPanel() {
             >
               {WEB_TEXTS.admin.collections.rename}
             </button>
+            </div>
+            <label className="block text-[11px] text-[var(--kz-muted)]">
+              {WEB_TEXTS.admin.collections.cover}
+              <input
+                type="file"
+                accept="image/jpeg,image/png,image/webp"
+                onChange={(event) => setRenameCover(event.target.files?.[0] ?? null)}
+                className="mt-1 block w-full"
+              />
+            </label>
           </form>
 
           <form onSubmit={handleAddItem} className="flex flex-wrap gap-2">
