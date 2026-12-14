@@ -1,29 +1,27 @@
-# KinoZal — Telegram Movie-Code Bot
+# KinoZal — Telegram Bot & Mini App
 
-Production-ready Uzbek-language Telegram movie bot (inspired by UzMovie-style code-lookup bots), built with **Node.js 20+**, **TypeScript**, **grammY**, **PostgreSQL**, and **Prisma ORM**, designed for zero-downtime deployment on **Railway**.
+KinoZal is an Uzbek-language movie bot and Telegram Mini App built with **Node.js 20+**, **TypeScript**, **grammY**, **Express**, **React**, **Vite**, **PostgreSQL**, and **Prisma ORM**. The bot, authenticated API, and production frontend run as one Railway service.
 
 ## Features
 
 ### User Features
-- **Movie lookup by numeric code**: Send a code (e.g., `101`) to receive the movie video/file with title, description, genre, year, language, quality, and view counter.
-- **Deep links & Sharing**: Every movie includes a Share button (`https://t.me/<bot>?start=movie_<code>`) that opens the movie directly on `/start`.
-- **Mandatory channel subscription gate**: Verifies membership via `getChatMember` across all admin-configured channels, with inline join links and a verification button. Gracefully handles cases where the bot lacks admin rights in a channel.
-- **Title search**: Case-insensitive partial-match search with inline pagination.
-- **Browse by Genre, Newest, and Top Movies**: Paginated inline listings.
-- **Spam protection**: Per-user rate-limiting middleware (1 request/second) plus global `@grammyjs/transformer-throttler`.
+- **Mini App catalog**: Browse featured, new, and top movies; search by title; filter by genre, year, and language.
+- **Movie detail & playback**: View movie metadata, use an optional external video player, receive the Telegram video in chat, and save favorites/watch history.
+- **Sharing**: Share a movie using `t.me/<bot>?startapp=movie_<id>`.
+- **Mandatory subscription gate**: The Mini App and bot verify channel membership before allowing access to movie content.
+- **Movie-code lookup**: Send a numeric movie code (for example, `101`) to the bot.
+- **Rate limits**: API request limiting, per-user bot request limiting, and grammY's Telegram API throttler.
 
-### Admin Panel (`/admin`)
-- **Step-by-step Add Movie wizard**: Video/file -> auto-suggested free code -> title -> description -> genre -> year -> language -> quality -> confirmation (with Cancel support at every step).
-- **Edit & Delete Movies**: Look up by code and update any field or delete with confirmation.
-- **Mandatory Channels Manager**: Add (verifies bot admin status first), list, and remove channels.
-- **Analytics & Stats**: Total users, joined today, joined in last 7 days, banned count, total movies, and top 10 most-viewed movies.
-- **Broadcast**: Send text, media, or forwarded posts to all users at ~25 messages/sec with live progress updates, 429 retry handling, blocked-user handling, and a final report.
-- **Admin & Ban Management**: Add/remove database admins (protecting `ADMIN_IDS`), ban/unban users.
-- **CSV Export**: Export the full user list to a UTF-8 CSV file.
+### Admin Panel
+- **Secure admin access**: Every admin API endpoint checks the verified Telegram user ID against `ADMIN_IDS` on the server and returns 403 to everyone else.
+- **Movie intake and publishing**: Only `ADMIN_IDS` users can upload movie videos/files to the private bot chat. Complete the draft in the Mini App, upload a poster, then publish or keep it as a draft.
+- **Catalog management**: Edit, delete, feature, and unpublish movies.
+- **Operations**: Manage required channels, ban/unban users, broadcast text or an image, and view activity and movie statistics.
 
 ### Reliability & Persistence
 - **PostgreSQL-backed Sessions & FSM (`Session` table)**: Conversation states and sessions survive restarts and Railway deploys.
-- **Long Polling & Webhook Ready**: Defaults to `@grammyjs/runner` long polling (ideal for Railway workers) and switches to HTTP webhooks when `WEBHOOK_URL` (and `PORT`) is configured.
+- **Long polling & webhook mode**: Uses long polling locally; when `WEBAPP_URL` is configured, registers a Telegram webhook and serves the Mini App on the same host.
+- **Telegram Web App authentication**: Validates Telegram `initData` using HMAC-SHA256 and rejects data older than 24 hours. User identity is never read from a client-supplied ID.
 - **Graceful Shutdown**: Handles `SIGTERM` / `SIGINT` cleanly, stopping the runner/HTTP server and disconnecting Prisma.
 
 ---
@@ -87,23 +85,22 @@ Production-ready Uzbek-language Telegram movie bot (inspired by UzMovie-style co
 ```bash
 git clone <your-repo-url>
 cd Kinozal
-npm install
+npm ci
 cp .env.example .env
 ```
 
 Edit `.env` and set:
 - `BOT_TOKEN` — your bot token from `@BotFather`
-- `ADMIN_IDS` — comma-separated numeric Telegram user IDs (e.g., `123456789,987654321`)
+- `ADMIN_IDS` — your numeric Telegram user ID (comma-separated IDs are supported)
 - `DATABASE_URL` — your local PostgreSQL connection string
 
 ### 3. Run Database Migrations & Start
 ```bash
-npx prisma generate
 npx prisma migrate deploy
 npm run dev
 ```
 
-For a production build locally:
+`npm run dev` starts the API/bot on port 3000 and Vite on port 5173; Vite proxies `/api` to the backend. For production-equivalent local serving:
 ```bash
 npm run build
 npm start
@@ -113,6 +110,14 @@ npm start
 ```bash
 npm test
 ```
+
+## Configure BotFather
+
+1. Create a bot with `/newbot` and set `BOT_TOKEN`.
+2. Set its domain with `/setdomain` to the public HTTPS service hostname, without `https://`.
+3. Configure the Mini App URL as `WEBAPP_URL`. On startup, KinoZal sets the Telegram menu button to open this URL; `/start` also displays a Web App button.
+4. Optionally use `/newapp` in BotFather to create a named Mini App and description.
+5. Add the bot as an administrator to every mandatory-subscription channel so it can check membership.
 
 ---
 
@@ -140,23 +145,17 @@ git push -u origin main
 ### Step 3: Configure Environment Variables
 Open your bot service in Railway -> **Variables** tab -> add:
 - `BOT_TOKEN`: `<your_telegram_bot_token>`
-- `ADMIN_IDS`: `<your_telegram_numeric_id>` (comma-separated if multiple)
+- `ADMIN_IDS`: `<your_telegram_numeric_id>` (this ID is the only admin unless you explicitly add more IDs)
 - `DATABASE_URL`: Reference the PostgreSQL plugin variable (`${{Postgres.DATABASE_URL}}`)
-
-#### Optional: Switching from Long Polling to Webhook Mode
-By default, the bot runs in **long polling** mode (recommended for a Railway background worker).
-To switch to **webhook** mode:
-1. Generate a public domain for your Railway service under **Settings -> Networking -> Generate Domain**.
-2. Add these variables in **Variables**:
-   - `PORT`: `3000` (or let Railway inject `PORT`)
-   - `WEBHOOK_URL`: `https://<your-service>.up.railway.app`
-   - `WEBHOOK_SECRET`: `<random-secret-string>` (recommended)
+- `WEBAPP_URL`: `https://<your-service>.up.railway.app`
+- `WEBHOOK_SECRET`: `<random-secret-string>` (optional)
+- `PORT`: Leave Railway's automatically injected value.
 
 ### Step 4: Deploy
 Railway will automatically:
 1. Detect Node.js 20 via `nixpacks.toml`
-2. Install dependencies (`npm ci`)
-3. Run `npm run build` (`prisma generate && tsc`)
-4. Run `npm start` (`prisma migrate deploy && node dist/index.js`)
+2. Install dependencies (`npm ci` and `npm --prefix web ci`)
+3. Run `npm run build` (build Mini App, generate Prisma Client, compile backend)
+4. Run `npm start` (apply migrations and start the bot, API, and static Mini App)
 
-Check **Deployments -> View Logs** to confirm structured JSON logs showing `KinoZal bot started in LONG POLLING mode` (or `WEBHOOK mode`).
+Check **Deployments -> View Logs** for the `WEBHOOK mode` startup message. Without `WEBAPP_URL`, the bot uses long polling for local development.

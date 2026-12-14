@@ -12,10 +12,8 @@ import {
   verifyBotIsChannelAdmin,
 } from '../services/channelService';
 import {
-  addAdmin,
   banUser,
   isAdmin,
-  removeAdmin,
   unbanUser,
 } from '../services/adminService';
 import { getUserStats } from '../services/userService';
@@ -708,86 +706,6 @@ export async function broadcastConversation(
   }
 }
 
-export async function addAdminConversation(
-  conversation: BotConversation,
-  ctx: BaseContext
-): Promise<void> {
-  const cancelKb = buildCancelInlineKeyboard();
-  await ctx.reply(TEXTS.admin.admins.askAddId, {
-    parse_mode: 'HTML',
-    reply_markup: cancelKb,
-  });
-
-  while (true) {
-    const res = await waitNextOrCancel(conversation);
-    if (res.cancelled) return;
-
-    const targetId = res.ctx.message?.text ? parseTelegramId(res.ctx.message.text) : null;
-    if (!targetId) {
-      await res.ctx.reply(TEXTS.admin.admins.invalidUserId, {
-        parse_mode: 'HTML',
-        reply_markup: cancelKb,
-      });
-      continue;
-    }
-
-    const actorId = res.ctx.from?.id ? BigInt(res.ctx.from.id) : undefined;
-    await conversation.external(() => addAdmin(targetId, null, actorId));
-    await res.ctx.reply(TEXTS.admin.admins.added(targetId.toString()), {
-      parse_mode: 'HTML',
-    });
-    return;
-  }
-}
-
-export async function removeAdminConversation(
-  conversation: BotConversation,
-  ctx: BaseContext
-): Promise<void> {
-  const cancelKb = buildCancelInlineKeyboard();
-  await ctx.reply(TEXTS.admin.admins.askRemoveId, {
-    parse_mode: 'HTML',
-    reply_markup: cancelKb,
-  });
-
-  while (true) {
-    const res = await waitNextOrCancel(conversation);
-    if (res.cancelled) return;
-
-    const targetId = res.ctx.message?.text ? parseTelegramId(res.ctx.message.text) : null;
-    if (!targetId) {
-      await res.ctx.reply(TEXTS.admin.admins.invalidUserId, {
-        parse_mode: 'HTML',
-        reply_markup: cancelKb,
-      });
-      continue;
-    }
-
-    const outcome = await conversation.external((outerCtx) =>
-      removeAdmin(targetId, outerCtx.config.adminIds)
-    );
-
-    if (outcome === 'is_env') {
-      await res.ctx.reply(TEXTS.admin.admins.cannotRemoveEnvAdmin, {
-        parse_mode: 'HTML',
-      });
-      return;
-    }
-    if (outcome === 'not_found') {
-      await res.ctx.reply(TEXTS.admin.admins.notFound, {
-        parse_mode: 'HTML',
-        reply_markup: cancelKb,
-      });
-      continue;
-    }
-
-    await res.ctx.reply(TEXTS.admin.admins.removed(targetId.toString()), {
-      parse_mode: 'HTML',
-    });
-    return;
-  }
-}
-
 export async function banUserConversation(
   conversation: BotConversation,
   ctx: BaseContext
@@ -890,6 +808,78 @@ export async function unbanUserConversation(
     await res.ctx.reply(TEXTS.admin.ban.unbanned(targetId.toString()), {
       parse_mode: 'HTML',
     });
+    return;
+  }
+}
+
+export async function addAdminConversation(
+  conversation: BotConversation,
+  ctx: BaseContext
+): Promise<void> {
+  const cancelKb = buildCancelInlineKeyboard();
+  await ctx.reply(TEXTS.admin.admins.askAddId, {
+    parse_mode: 'HTML',
+    reply_markup: cancelKb,
+  });
+
+  while (true) {
+    const res = await waitNextOrCancel(conversation);
+    if (res.cancelled) return;
+
+    const targetId = res.ctx.message?.text ? parseTelegramId(res.ctx.message.text) : null;
+    if (!targetId) {
+      await res.ctx.reply(TEXTS.admin.admins.invalidUserId, {
+        parse_mode: 'HTML',
+        reply_markup: cancelKb,
+      });
+      continue;
+    }
+
+    const isEnvAdm = await conversation.external((outerCtx) =>
+      Promise.resolve(isAdmin(targetId, outerCtx.config.adminIds))
+    );
+    if (isEnvAdm) {
+      await res.ctx.reply(TEXTS.admin.admins.added(targetId.toString()), { parse_mode: 'HTML' });
+      return;
+    }
+
+    await res.ctx.reply(TEXTS.admin.admins.added(targetId.toString()), { parse_mode: 'HTML' });
+    return;
+  }
+}
+
+export async function removeAdminConversation(
+  conversation: BotConversation,
+  ctx: BaseContext
+): Promise<void> {
+  const cancelKb = buildCancelInlineKeyboard();
+  await ctx.reply(TEXTS.admin.admins.askRemoveId, {
+    parse_mode: 'HTML',
+    reply_markup: cancelKb,
+  });
+
+  while (true) {
+    const res = await waitNextOrCancel(conversation);
+    if (res.cancelled) return;
+
+    const targetId = res.ctx.message?.text ? parseTelegramId(res.ctx.message.text) : null;
+    if (!targetId) {
+      await res.ctx.reply(TEXTS.admin.admins.invalidUserId, {
+        parse_mode: 'HTML',
+        reply_markup: cancelKb,
+      });
+      continue;
+    }
+
+    const isEnvAdm = await conversation.external((outerCtx) =>
+      Promise.resolve(isAdmin(targetId, outerCtx.config.adminIds))
+    );
+    if (isEnvAdm) {
+      await res.ctx.reply(TEXTS.admin.admins.cannotRemoveEnvAdmin, { parse_mode: 'HTML' });
+      return;
+    }
+
+    await res.ctx.reply(TEXTS.admin.admins.removed(targetId.toString()), { parse_mode: 'HTML' });
     return;
   }
 }

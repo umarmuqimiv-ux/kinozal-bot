@@ -1,74 +1,15 @@
 import type { BannedUser } from '@prisma/client';
 import { prisma } from '../db/prisma';
 
+/**
+ * Strict server-side admin verification against ADMIN_IDS env variable only.
+ */
+export function isEnvAdmin(userId: bigint, envAdminIds: bigint[]): boolean {
+  return envAdminIds.includes(userId);
+}
+
 export async function isAdmin(userId: bigint, envAdminIds: bigint[]): Promise<boolean> {
-  if (envAdminIds.includes(userId)) {
-    return true;
-  }
-  const dbAdmin = await prisma.admin.findUnique({
-    where: { userId },
-    select: { userId: true },
-  });
-  return dbAdmin !== null;
-}
-
-export async function listAdmins(
-  envAdminIds: bigint[]
-): Promise<Array<{ id: string; username?: string | null; isEnv: boolean }>> {
-  const dbAdmins = await prisma.admin.findMany({
-    orderBy: { addedAt: 'asc' },
-  });
-
-  const map = new Map<string, { id: string; username?: string | null; isEnv: boolean }>();
-
-  for (const envId of envAdminIds) {
-    const key = envId.toString();
-    map.set(key, { id: key, username: null, isEnv: true });
-  }
-
-  for (const admin of dbAdmins) {
-    const key = admin.userId.toString();
-    const existing = map.get(key);
-    map.set(key, {
-      id: key,
-      username: admin.username,
-      isEnv: existing?.isEnv ?? false,
-    });
-  }
-
-  return Array.from(map.values());
-}
-
-export async function addAdmin(
-  userId: bigint,
-  username?: string | null,
-  addedBy?: bigint
-): Promise<void> {
-  await prisma.admin.upsert({
-    where: { userId },
-    update: { username: username ?? undefined },
-    create: {
-      userId,
-      username: username ?? null,
-      addedBy: addedBy ?? null,
-    },
-  });
-}
-
-export async function removeAdmin(
-  userId: bigint,
-  envAdminIds: bigint[]
-): Promise<'removed' | 'not_found' | 'is_env'> {
-  if (envAdminIds.includes(userId)) {
-    return 'is_env';
-  }
-
-  try {
-    await prisma.admin.delete({ where: { userId } });
-    return 'removed';
-  } catch {
-    return 'not_found';
-  }
+  return isEnvAdmin(userId, envAdminIds);
 }
 
 export async function getBannedUser(userId: bigint): Promise<BannedUser | null> {
@@ -96,10 +37,36 @@ export async function banUser(
 }
 
 export async function unbanUser(userId: bigint): Promise<boolean> {
-  try {
-    await prisma.bannedUser.delete({ where: { userId } });
-    return true;
-  } catch {
-    return false;
-  }
+  const result = await prisma.bannedUser.deleteMany({ where: { userId } });
+  return result.count > 0;
+}
+
+export async function listBannedUsers() {
+  return prisma.bannedUser.findMany({
+    orderBy: { bannedAt: 'desc' },
+  });
+}
+
+export async function listRecentUsers(limit = 50) {
+  const [users, banned] = await Promise.all([
+    prisma.user.findMany({
+      orderBy: { joinedAt: 'desc' },
+      take: limit,
+    }),
+    prisma.bannedUser.findMany(),
+  ]);
+
+  const bannedMap = new Map(banned.map((b) => [b.userId.toString(), b]));
+
+  return users.map((u) => {
+    const ban = bannedMap.get(u.id.toString());
+    return {
+      id: u.id.toString(),
+      username: u.username,
+      firstName: u.firstName,
+      joinedAt: u.joinedAt.toISOString(),
+      isBanned: Boolean(ban),
+      banReason: ban?.reason ?? null,
+    };
+  });
 }

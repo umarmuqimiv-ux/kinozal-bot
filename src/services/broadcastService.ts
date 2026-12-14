@@ -1,4 +1,4 @@
-import { GrammyError, type Api } from 'grammy';
+import { GrammyError, InputFile, type Api } from 'grammy';
 import { logger } from './logger';
 import { getAllUserIds } from './userService';
 import { TEXTS } from '../texts';
@@ -34,23 +34,9 @@ function isBlockedError(err: unknown): boolean {
   return false;
 }
 
-async function sendSingleBroadcast(
-  api: Api,
-  targetUserId: bigint,
-  source: BroadcastSource
-): Promise<'sent' | 'blocked' | 'failed'> {
-  const chatId = Number(targetUserId);
-
-  const attemptSend = async () => {
-    if (source.isForwarded) {
-      await api.forwardMessage(chatId, source.fromChatId, source.messageId);
-    } else {
-      await api.copyMessage(chatId, source.fromChatId, source.messageId);
-    }
-  };
-
+async function sendWithRetry(fn: () => Promise<unknown>, targetUserId: bigint): Promise<'sent' | 'blocked' | 'failed'> {
   try {
-    await attemptSend();
+    await fn();
     return 'sent';
   } catch (err) {
     if (err instanceof GrammyError && err.error_code === 429) {
@@ -61,7 +47,7 @@ async function sendSingleBroadcast(
       });
       await sleep((retryAfter + 0.5) * 1000);
       try {
-        await attemptSend();
+        await fn();
         return 'sent';
       } catch (retryErr) {
         if (isBlockedError(retryErr)) return 'blocked';
@@ -113,7 +99,16 @@ export async function runBroadcast(params: {
   for (let i = 0; i < userIds.length; i += batchSize) {
     const batch = userIds.slice(i, i + batchSize);
     const results = await Promise.all(
-      batch.map((uid) => sendSingleBroadcast(api, uid, source))
+      batch.map((uid) =>
+        sendWithRetry(async () => {
+          const chatId = Number(uid);
+          if (source.isForwarded) {
+            await api.forwardMessage(chatId, source.fromChatId, source.messageId);
+          } else {
+            await api.copyMessage(chatId, source.fromChatId, source.messageId);
+          }
+        }, uid)
+      )
     );
 
     for (const res of results) {
@@ -159,5 +154,110 @@ export async function runBroadcast(params: {
     });
 
   logger.info('Broadcast finished', { total, sent, blocked, failed, durationSec });
+  return { total, sent, blocked, failed, durationSec };
+}
+
+export async function runMiniAppBroadcast(params: {
+  api: Api;
+  text: string;
+  imageBuffer?: Buffer;
+  imageFilename?: string;
+  batchSize?: number;
+  delayMs?: number;
+}): Promise<BroadcastReport> {
+  const {
+    api,
+    text,
+    imageBuffer,
+    imageFilename = 'broadcast.jpg',
+    batchSize = 25,
+    delayMs = 1050,
+  } = params;
+
+  const startedAt = Date.now();
+  const userIds = await getAllUserIds();
+  const total = userIds.length;
+
+  let sent = 0;
+  let blocked = 0;
+  let failed = 0;
+  let cachedPhotoFileId: string | undefined;
+
+  for (let i = 0; i < userIds.length; i += batchSize) {
+    const batch = userIds.slice(i, i + batchSize);
+
+    // Upload photo once on the first user, then reuse file_id for speed
+    if (imageBuffer && !cachedPhotoFileId && batch.length > 0) {
+      const firstUid = batch[0];
+      let firstOk = false;
+      const firstResult = await sendWithRetry(async () => {
+        const msg = await api.sendPhoto(
+          Number(firstUid),
+          new InputFile(imageBuffer, imageFilename),
+          { caption: text || undefined }
+        );
+        const largest = msg.photo[msg.photo.length - 1];
+        if (largest) cachedPhotoFileId = largest.file_id;
+        firstOk = true;
+      }, firstUid);
+
+      if (firstResult === 'sent' && firstOk) sent += 1;
+      else if (firstResult === 'blocked') blocked += 1;
+      else failed += 1;
+
+      const rest = batch.slice(1);
+      const restResults = await Promise.all(
+        rest.map((uid) =>
+          sendWithRetry(async () => {
+            if (cachedPhotoFileId) {
+              await api.sendPhoto(Number(uid), cachedPhotoFileId, {
+                caption: text || undefined,
+              });
+            } else {
+              await api.sendPhoto(Number(uid), new InputFile(imageBuffer, imageFilename), {
+                caption: text || undefined,
+              });
+            }
+          }, uid)
+        )
+      );
+      for (const r of restResults) {
+        if (r === 'sent') sent += 1;
+        else if (r === 'blocked') blocked += 1;
+        else failed += 1;
+      }
+    } else {
+      const results = await Promise.all(
+        batch.map((uid) =>
+          sendWithRetry(async () => {
+            if (cachedPhotoFileId) {
+              await api.sendPhoto(Number(uid), cachedPhotoFileId, {
+                caption: text || undefined,
+              });
+            } else if (imageBuffer) {
+              await api.sendPhoto(Number(uid), new InputFile(imageBuffer, imageFilename), {
+                caption: text || undefined,
+              });
+            } else {
+              await api.sendMessage(Number(uid), text);
+            }
+          }, uid)
+        )
+      );
+
+      for (const r of results) {
+        if (r === 'sent') sent += 1;
+        else if (r === 'blocked') blocked += 1;
+        else failed += 1;
+      }
+    }
+
+    if (i + batchSize < userIds.length) {
+      await sleep(delayMs);
+    }
+  }
+
+  const durationSec = Math.max(1, Math.round((Date.now() - startedAt) / 1000));
+  logger.info('Mini App broadcast finished', { total, sent, blocked, failed, durationSec });
   return { total, sent, blocked, failed, durationSec };
 }

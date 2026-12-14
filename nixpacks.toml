@@ -2,7 +2,7 @@
 nixPkgs = ["nodejs_20", "openssl"]
 
 [phases.install]
-cmds = ["npm ci"]
+cmds = ["npm ci", "npm --prefix web ci"]
 
 [phases.build]
 cmds = ["npm run build"]

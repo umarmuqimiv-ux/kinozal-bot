@@ -15,6 +15,10 @@ export function buildMainMenuKeyboard(): Keyboard {
     .resized();
 }
 
+export function buildMiniAppLaunchKeyboard(webappUrl: string): InlineKeyboard {
+  return new InlineKeyboard().webApp(TEXTS.buttons.openMiniApp, webappUrl);
+}
+
 export function buildSubscriptionKeyboard(channels: Channel[]): InlineKeyboard {
   const kb = new InlineKeyboard();
   for (const ch of channels) {
@@ -26,9 +30,11 @@ export function buildSubscriptionKeyboard(channels: Channel[]): InlineKeyboard {
 
 export function buildMovieShareKeyboard(
   botUsername: string,
-  movie: { code: number; title: string }
+  movie: { id?: number; code: number; title: string }
 ): InlineKeyboard {
-  const deepLink = `https://t.me/${botUsername}?start=movie_${movie.code}`;
+  const deepLink = movie.id
+    ? `https://t.me/${botUsername}?startapp=movie_${movie.id}`
+    : `https://t.me/${botUsername}?start=movie_${movie.code}`;
   const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(deepLink)}&text=${encodeURIComponent(
     TEXTS.movieShareText(movie.title, movie.code)
   )}`;

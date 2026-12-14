@@ -1,4 +1,10 @@
 import http from 'http';
+import 'express-async-errors';
+import express from 'express';
+import helmet from 'helmet';
+import cors from 'cors';
+import rateLimit from 'express-rate-limit';
+import path from 'path';
 import { Bot, GrammyError, HttpError, session, webhookCallback } from 'grammy';
 import { conversations, createConversation, type VersionedState, type ConversationData } from '@grammyjs/conversations';
 import { run, sequentialize, type RunnerHandle } from '@grammyjs/runner';
@@ -24,24 +30,9 @@ import {
   removeAdminConversation,
   unbanUserConversation,
 } from './handlers/adminConversations';
+import { createApiRouter } from './api/routes';
 import { TEXTS } from './texts';
 import type { BaseContext, BotContext, SessionData } from './types';
-
-function createHealthServer(port: number): http.Server {
-  const server = http.createServer((req, res) => {
-    if (req.url === '/health' || req.url === '/') {
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ status: 'ok', service: 'kinozal-bot' }));
-      return;
-    }
-    res.writeHead(404);
-    res.end('Not Found');
-  });
-  server.listen(port, '0.0.0.0', () => {
-    logger.info('Healthcheck HTTP server listening', { port });
-  });
-  return server;
-}
 
 async function bootstrap(): Promise<void> {
   const config = loadConfig();
@@ -161,31 +152,117 @@ async function bootstrap(): Promise<void> {
       });
     });
 
+  if (config.webappUrl) {
+    await bot.api
+      .setChatMenuButton({
+        menu_button: {
+          type: 'web_app',
+          text: TEXTS.buttons.openMiniApp,
+          web_app: { url: config.webappUrl },
+        },
+      })
+      .catch((err) => {
+        logger.warn('Failed to configure Telegram menu button', {
+          error: err instanceof Error ? err.message : String(err),
+        });
+      });
+  }
+
   let runnerHandle: RunnerHandle | null = null;
   let httpServer: http.Server | null = null;
 
-  if (config.useWebhook && config.webhookUrl && config.port) {
+  // Build Express application — serves both the API and the built Mini App frontend
+  const app = express();
+  app.set('trust proxy', 1);
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: false, // Telegram Mini App needs inline scripts
+      crossOriginEmbedderPolicy: false,
+    })
+  );
+
+  app.use(
+    cors({
+      origin: config.webappUrl || false,
+      credentials: false,
+    })
+  );
+
+  app.use(express.json({ limit: '2mb' }));
+  app.use(express.urlencoded({ extended: false, limit: '2mb' }));
+
+  // REST API routes for the Mini App
+  app.use(
+    '/api',
+    rateLimit({
+      windowMs: 60_000,
+      limit: 120,
+      standardHeaders: true,
+      legacyHeaders: false,
+      message: { error: 'Juda ko‘p so‘rov yuborildi. Birozdan so‘ng qayta urinib ko‘ring.' },
+    })
+  );
+  app.use('/api', createApiRouter(bot, config));
+  app.use(
+    '/api',
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (res.headersSent) {
+        next(err);
+        return;
+      }
+
+      const errorStatus =
+        typeof err === 'object' && err !== null
+          ? 'status' in err && typeof err.status === 'number'
+            ? err.status
+            : 'statusCode' in err && typeof err.statusCode === 'number'
+              ? err.statusCode
+              : 'code' in err && err.code === 'LIMIT_FILE_SIZE'
+                ? 413
+                : 500
+          : 500;
+      const status = errorStatus >= 400 && errorStatus < 600 ? errorStatus : 500;
+      logger.error('Unhandled API error', err, { status });
+      res.status(status).json({
+        error: status < 500 && err instanceof Error ? err.message : TEXTS.unexpectedError,
+      });
+    }
+  );
+
+  // The frontend is built separately into web/dist and served from this same Railway service.
+  const frontendDist = path.resolve(process.cwd(), 'web', 'dist');
+  app.use(express.static(frontendDist));
+
+  // SPA fallback — all non-API routes return index.html
+  app.get('*', (_req, res) => {
+    const indexPath = path.join(frontendDist, 'index.html');
+    res.sendFile(indexPath, (err) => {
+      if (err) {
+        res.status(503).json({ error: 'Mini App build fayllari topilmadi.' });
+      }
+    });
+  });
+
+  if (config.useWebhook && config.webappUrl && config.port) {
     await bot.init();
     const webhookPath = '/webhook';
-    const fullWebhookUrl = `${config.webhookUrl.replace(/\/+$/, '')}${webhookPath}`;
+    const fullWebhookUrl = `${config.webappUrl.replace(/\/+$/, '')}${webhookPath}`;
     const handleUpdate = webhookCallback(bot, 'http', {
       secretToken: config.webhookSecret,
     });
 
-    httpServer = http.createServer(async (req, res) => {
-      if (req.method === 'POST' && req.url === webhookPath) {
-        await handleUpdate(req, res);
-        return;
-      }
-      if (req.method === 'GET' && (req.url === '/health' || req.url === '/')) {
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ status: 'ok', mode: 'webhook' }));
-        return;
-      }
-      res.writeHead(404);
-      res.end('Not Found');
+    // Mount webhook handler before the SPA fallback
+    app.post(webhookPath, async (req, res) => {
+      await handleUpdate(req as any, res as any);
     });
 
+    httpServer = http.createServer(app);
     await new Promise<void>((resolve) => {
       httpServer!.listen(config.port, '0.0.0.0', () => resolve());
     });
@@ -201,16 +278,18 @@ async function bootstrap(): Promise<void> {
       botUsername: bot.botInfo.username,
     });
   } else {
-    // Long polling mode (default Railway worker)
+    // Long polling mode (dev or when WEBAPP_URL is not set)
     await bot.api.deleteWebhook({ drop_pending_updates: false });
     await bot.init();
 
-    if (config.port) {
-      httpServer = createHealthServer(config.port);
-    }
+    httpServer = http.createServer(app);
+    await new Promise<void>((resolve) => {
+      httpServer!.listen(config.port, '0.0.0.0', () => resolve());
+    });
 
     runnerHandle = run(bot);
     logger.info('KinoZal bot started in LONG POLLING mode', {
+      port: config.port,
       botUsername: bot.botInfo.username,
     });
   }

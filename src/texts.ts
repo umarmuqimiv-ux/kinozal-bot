@@ -46,6 +46,7 @@ export const TEXTS = {
 
   // Reply Keyboard Buttons
   buttons: {
+    openMiniApp: `🎬 KinoZal'ni ochish`,
     searchByName: `🔍 Nomi bo'yicha qidirish`,
     genres: `🎭 Janrlar`,
     newMovies: `🆕 Yangi kinolar`,
@@ -314,5 +315,26 @@ export const TEXTS = {
       generating: `⏳ CSV fayl tayyorlanmoqda...`,
       caption: (count: number) => `📥 Jami <b>${count}</b> ta foydalanuvchi ro'yxati.`,
     },
+
+    draftIntake: {
+      saved: (title: string, code: number) =>
+        `✅ <b>Video qabul qilindi va qoralama sifatida saqlandi!</b>\n\n` +
+        `🎬 <b>Nomi:</b> ${escapeHtml(title)}\n` +
+        `🔢 <b>Kodi:</b> <code>${code}</code>\n\n` +
+        `📱 Endi Mini App'dagi <b>Admin -> Yangi yuklangan kinolar</b> bo'limiga kirib poster, tavsif va ma'lumotlarni to'ldirib nashr qiling.`,
+      openAdminMiniApp: `🛠 Mini App'da tahrirlash`,
+    },
+  },
+
+  miniApp: {
+    openPrompt: `🎬 Kinolarni qulay katalogda ko'rish uchun quyidagi tugma orqali <b>KinoZal Mini App</b> ni oching:`,
+    authRequired: `Telegram initData tasdiqlanmadi.`,
+    forbiddenAdmin: `Sizda admin huquqi mavjud emas (403).`,
+    movieNotFound: `Kino topilmadi.`,
+    sentToChat: `✅ Kino Telegram chatingizga yuborildi!`,
+    deliveryFailed: `Kino Telegram chatiga yuborilmadi. Bot bilan suhbatni ochib, qayta urinib ko'ring.`,
+    watchSentBotNotice: (title: string, code: number) =>
+      `🎬 <b>${escapeHtml(title)}</b> (Kod: <code>${code}</code>) — yoqimli tomosha!`,
+    subscriptionBlocked: `Botdan foydalanish uchun avval majburiy kanallarga obuna bo'ling.`,
   },
 } as const;

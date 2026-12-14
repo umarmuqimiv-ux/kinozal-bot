@@ -6,11 +6,13 @@ RUN apt-get update -y && apt-get install -y openssl ca-certificates && rm -rf /v
 WORKDIR /app
 
 COPY package.json package-lock.json* ./
-RUN npm ci
+COPY web/package.json web/package-lock.json* ./web/
+RUN npm ci && npm --prefix web ci
 
 COPY prisma ./prisma
 COPY tsconfig.json ./
 COPY src ./src
+COPY web ./web
 
 RUN npm run build
 

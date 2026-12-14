@@ -1,26 +1,94 @@
-import { Composer, InputFile } from 'grammy';
+import { Composer, InlineKeyboard, InputFile } from 'grammy';
 import type { BotContext } from '../types';
 import { adminOnlyMiddleware } from '../middlewares/adminOnly';
+import { isEnvAdmin } from '../services/adminService';
 import {
   buildAdminPanelKeyboard,
-  buildAdminsMenuKeyboard,
   buildBackToAdminKeyboard,
   buildBanMenuKeyboard,
   buildChannelsMenuKeyboard,
 } from '../keyboards/adminKeyboards';
 import { listChannels, removeChannel, getChannelById } from '../services/channelService';
 import { getAllUsersForExport, generateUsersCsv, getUserStats } from '../services/userService';
-import { getMovieStats } from '../services/movieService';
-import { listAdmins } from '../services/adminService';
+import { createDraftMovieFromBot, getMovieStats } from '../services/movieService';
 import { TEXTS } from '../texts';
 
 export const adminHandlers = new Composer<BotContext>();
+
+function extractVideoTitle(rawName?: string, caption?: string): string {
+  if (caption && caption.trim()) {
+    return caption.trim().split('\n')[0].slice(0, 120);
+  }
+  if (rawName && rawName.trim()) {
+    return rawName.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ').trim().slice(0, 120);
+  }
+  return 'Yangi kino';
+}
+
+// Direct video / video-document intake from ADMIN_IDS in private chat -> saves as DRAFT for Mini App
+adminHandlers.on(['message:video', 'message:document'], async (ctx, next) => {
+  const userId = ctx.from?.id;
+  if (!userId || !isEnvAdmin(BigInt(userId), ctx.config.adminIds)) {
+    return next();
+  }
+  if (ctx.chat?.type !== 'private') {
+    return next();
+  }
+
+  const msg = ctx.message;
+  let fileId: string | undefined;
+  let fileType: 'video' | 'document' = 'video';
+  let durationSec: number | undefined;
+  let rawName: string | undefined;
+
+  if (msg.video) {
+    fileId = msg.video.file_id;
+    fileType = 'video';
+    durationSec = msg.video.duration;
+    rawName = msg.video.file_name;
+  } else if (msg.document) {
+    const mime = msg.document.mime_type ?? '';
+    const fileName = msg.document.file_name ?? '';
+    const isVideoDoc =
+      mime.startsWith('video/') || /\.(mp4|mkv|avi|mov|webm|m4v)$/i.test(fileName);
+    if (!isVideoDoc) {
+      return next();
+    }
+    fileId = msg.document.file_id;
+    fileType = 'document';
+    rawName = fileName;
+  }
+
+  if (!fileId) {
+    return next();
+  }
+
+  const title = extractVideoTitle(rawName, msg.caption);
+  const draft = await createDraftMovieFromBot({
+    fileId,
+    fileType,
+    title,
+    durationSec,
+  });
+
+  const keyboard = ctx.config.webappUrl
+    ? new InlineKeyboard().webApp(
+        TEXTS.admin.draftIntake.openAdminMiniApp,
+        `${ctx.config.webappUrl}?startapp=admin_draft_${draft.id}`
+      )
+    : undefined;
+
+  await ctx.reply(TEXTS.admin.draftIntake.saved(draft.title, draft.code), {
+    parse_mode: 'HTML',
+    reply_markup: keyboard,
+  });
+});
 
 // Apply adminOnlyMiddleware to /admin and all adm:* callbacks
 adminHandlers.command('admin', adminOnlyMiddleware, async (ctx) => {
   await ctx.reply(TEXTS.admin.panelTitle, {
     parse_mode: 'HTML',
-    reply_markup: buildAdminPanelKeyboard(),
+    reply_markup: buildAdminPanelKeyboard(ctx.config.webappUrl),
   });
 });
 
@@ -31,10 +99,12 @@ adminCallbacks.use(adminOnlyMiddleware);
 
 adminCallbacks.callbackQuery('adm:panel', async (ctx) => {
   await ctx.answerCallbackQuery();
-  await ctx.editMessageText(TEXTS.admin.panelTitle, {
-    parse_mode: 'HTML',
-    reply_markup: buildAdminPanelKeyboard(),
-  }).catch(() => undefined);
+  await ctx
+    .editMessageText(TEXTS.admin.panelTitle, {
+      parse_mode: 'HTML',
+      reply_markup: buildAdminPanelKeyboard(ctx.config.webappUrl),
+    })
+    .catch(() => undefined);
 });
 
 adminCallbacks.callbackQuery('adm:close', async (ctx) => {
@@ -65,10 +135,12 @@ adminCallbacks.callbackQuery('adm:channels', async (ctx) => {
       ? `${TEXTS.admin.channels.menuTitle(channels.length)}\n\n${TEXTS.admin.channels.listHeader}`
       : `${TEXTS.admin.channels.menuTitle(0)}\n\n${TEXTS.admin.channels.listEmpty}`;
 
-  await ctx.editMessageText(header, {
-    parse_mode: 'HTML',
-    reply_markup: buildChannelsMenuKeyboard(channels),
-  }).catch(() => undefined);
+  await ctx
+    .editMessageText(header, {
+      parse_mode: 'HTML',
+      reply_markup: buildChannelsMenuKeyboard(channels),
+    })
+    .catch(() => undefined);
 });
 
 adminCallbacks.callbackQuery('adm:ch_add', async (ctx) => {
@@ -95,26 +167,30 @@ adminCallbacks.callbackQuery(/^adm:ch_del:(\d+)$/, async (ctx) => {
       ? `${TEXTS.admin.channels.menuTitle(channels.length)}\n\n${TEXTS.admin.channels.listHeader}`
       : `${TEXTS.admin.channels.menuTitle(0)}\n\n${TEXTS.admin.channels.listEmpty}`;
 
-  await ctx.editMessageText(header, {
-    parse_mode: 'HTML',
-    reply_markup: buildChannelsMenuKeyboard(channels),
-  }).catch(() => undefined);
+  await ctx
+    .editMessageText(header, {
+      parse_mode: 'HTML',
+      reply_markup: buildChannelsMenuKeyboard(channels),
+    })
+    .catch(() => undefined);
 });
 
 adminCallbacks.callbackQuery('adm:stats', async (ctx) => {
   await ctx.answerCallbackQuery();
   const [userStats, movieStats] = await Promise.all([getUserStats(), getMovieStats()]);
 
-  await ctx.editMessageText(
-    TEXTS.admin.stats.template({
-      ...userStats,
-      ...movieStats,
-    }),
-    {
-      parse_mode: 'HTML',
-      reply_markup: buildBackToAdminKeyboard(),
-    }
-  ).catch(() => undefined);
+  await ctx
+    .editMessageText(
+      TEXTS.admin.stats.template({
+        ...userStats,
+        ...movieStats,
+      }),
+      {
+        parse_mode: 'HTML',
+        reply_markup: buildBackToAdminKeyboard(),
+      }
+    )
+    .catch(() => undefined);
 });
 
 adminCallbacks.callbackQuery('adm:broadcast', async (ctx) => {
@@ -122,31 +198,14 @@ adminCallbacks.callbackQuery('adm:broadcast', async (ctx) => {
   await ctx.conversation.enter('broadcastConversation');
 });
 
-adminCallbacks.callbackQuery('adm:admins', async (ctx) => {
-  await ctx.answerCallbackQuery();
-  const admins = await listAdmins(ctx.config.adminIds);
-  await ctx.editMessageText(TEXTS.admin.admins.menu(admins), {
-    parse_mode: 'HTML',
-    reply_markup: buildAdminsMenuKeyboard(),
-  }).catch(() => undefined);
-});
-
-adminCallbacks.callbackQuery('adm:adm_add', async (ctx) => {
-  await ctx.answerCallbackQuery();
-  await ctx.conversation.enter('addAdminConversation');
-});
-
-adminCallbacks.callbackQuery('adm:adm_del', async (ctx) => {
-  await ctx.answerCallbackQuery();
-  await ctx.conversation.enter('removeAdminConversation');
-});
-
 adminCallbacks.callbackQuery('adm:ban_menu', async (ctx) => {
   await ctx.answerCallbackQuery();
-  await ctx.editMessageText(TEXTS.admin.ban.menuTitle, {
-    parse_mode: 'HTML',
-    reply_markup: buildBanMenuKeyboard(),
-  }).catch(() => undefined);
+  await ctx
+    .editMessageText(TEXTS.admin.ban.menuTitle, {
+      parse_mode: 'HTML',
+      reply_markup: buildBanMenuKeyboard(),
+    })
+    .catch(() => undefined);
 });
 
 adminCallbacks.callbackQuery('adm:ban_user', async (ctx) => {

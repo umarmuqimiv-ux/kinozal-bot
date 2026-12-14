@@ -4,7 +4,7 @@ import { prisma } from '../db/prisma';
 import { calculatePagination, type PaginationMeta } from './pagination';
 
 export interface CreateMovieInput {
-  code: number;
+  code?: number;
   fileId: string;
   fileType: 'video' | 'document';
   title: string;
@@ -13,6 +13,11 @@ export interface CreateMovieInput {
   year: number;
   language: string;
   quality: string;
+  duration?: number | null;
+  posterFileId?: string | null;
+  videoUrl?: string | null;
+  isPublished?: boolean;
+  isFeatured?: boolean;
 }
 
 export type UpdateMovieInput = Partial<CreateMovieInput>;
@@ -20,6 +25,53 @@ export type UpdateMovieInput = Partial<CreateMovieInput>;
 export interface PaginatedMovies {
   items: Movie[];
   meta: PaginationMeta;
+}
+
+export interface SerializedMovie {
+  id: number;
+  code: number;
+  title: string;
+  description: string;
+  genre: string;
+  year: number;
+  language: string;
+  quality: string;
+  duration: number | null;
+  posterUrl: string | null;
+  posterFileId: string | null;
+  videoUrl: string | null;
+  hasTelegramFile: boolean;
+  isPublished: boolean;
+  isFeatured: boolean;
+  views: number;
+  addedAt: string;
+  isFavorite?: boolean;
+}
+
+export function serializeMovie(
+  movie: Movie,
+  options?: { isFavorite?: boolean }
+): SerializedMovie {
+  return {
+    id: movie.id,
+    code: movie.code,
+    title: movie.title,
+    description: movie.description,
+    genre: movie.genre,
+    year: movie.year,
+    language: movie.language,
+    quality: movie.quality,
+    duration: movie.duration,
+    posterUrl: movie.posterFileId ? `/api/posters/${encodeURIComponent(movie.posterFileId)}` : null,
+    posterFileId: movie.posterFileId,
+    videoUrl: movie.videoUrl,
+    hasTelegramFile: Boolean(movie.fileId),
+    isPublished: movie.isPublished,
+    isFeatured: movie.isFeatured,
+    views: movie.views,
+    addedAt: movie.addedAt.toISOString(),
+    ...(options?.isFavorite !== undefined ? { isFavorite: options.isFavorite } : {}),
+  };
 }
 
 export function extractUniqueGenres(rawGenres: string[]): string[] {
@@ -55,53 +107,135 @@ export async function getMovieByCode(code: number): Promise<Movie | null> {
   return prisma.movie.findUnique({ where: { code } });
 }
 
-export async function incrementMovieViews(code: number): Promise<Movie | null> {
-  try {
-    return await prisma.movie.update({
-      where: { code },
-      data: { views: { increment: 1 } },
-    });
-  } catch {
-    return null;
-  }
+export async function getMovieById(id: number): Promise<Movie | null> {
+  return prisma.movie.findUnique({ where: { id } });
 }
 
-export async function createMovie(input: CreateMovieInput): Promise<Movie> {
+export async function incrementMovieViews(code: number): Promise<Movie> {
+  return prisma.movie.update({
+    where: { code },
+    data: { views: { increment: 1 } },
+  });
+}
+
+export async function recordWatchAndIncrement(movieId: number, userId: bigint): Promise<Movie> {
+  const [movie] = await prisma.$transaction([
+    prisma.movie.update({
+      where: { id: movieId },
+      data: { views: { increment: 1 } },
+    }),
+    prisma.watchHistory.create({
+      data: { userId, movieId },
+    }),
+  ]);
+  return movie;
+}
+
+export async function createDraftMovieFromBot(params: {
+  fileId: string;
+  fileType: 'video' | 'document';
+  title: string;
+  durationSec?: number;
+}): Promise<Movie> {
+  const code = await getNextAvailableCode();
+  const durationMinutes =
+    params.durationSec && params.durationSec > 0 ? Math.max(1, Math.round(params.durationSec / 60)) : null;
+
   return prisma.movie.create({
     data: {
-      code: input.code,
-      fileId: input.fileId,
-      fileType: input.fileType,
-      title: input.title,
-      description: input.description,
-      genre: input.genre,
-      year: input.year,
-      language: input.language,
-      quality: input.quality,
+      code,
+      fileId: params.fileId,
+      fileType: params.fileType,
+      title: params.title.slice(0, 500) || `Kino #${code}`,
+      description: '',
+      genre: 'Boshqa',
+      year: new Date().getFullYear(),
+      language: "O'zbek tilida",
+      quality: 'HD',
+      duration: durationMinutes,
+      isPublished: false,
+      isFeatured: false,
     },
   });
 }
 
+export async function createMovie(input: CreateMovieInput): Promise<Movie> {
+  const code = input.code ?? (await getNextAvailableCode());
+  return prisma.$transaction(async (tx) => {
+    if (input.isFeatured) {
+      await tx.movie.updateMany({
+        where: { isFeatured: true },
+        data: { isFeatured: false },
+      });
+    }
+    return tx.movie.create({
+      data: {
+        code,
+        fileId: input.fileId,
+        fileType: input.fileType,
+        title: input.title,
+        description: input.description,
+        genre: input.genre,
+        year: input.year,
+        language: input.language,
+        quality: input.quality,
+        duration: input.duration ?? null,
+        posterFileId: input.posterFileId ?? null,
+        videoUrl: input.videoUrl ?? null,
+        isPublished: input.isPublished ?? true,
+        isFeatured: input.isFeatured ?? false,
+      },
+    });
+  });
+}
+
 export async function updateMovie(code: number, input: UpdateMovieInput): Promise<Movie> {
-  return prisma.movie.update({
-    where: { code },
-    data: input,
+  return prisma.$transaction(async (tx) => {
+    if (input.isFeatured) {
+      await tx.movie.updateMany({
+        where: { isFeatured: true, NOT: { code } },
+        data: { isFeatured: false },
+      });
+    }
+    return tx.movie.update({
+      where: { code },
+      data: input,
+    });
+  });
+}
+
+export async function updateMovieById(id: number, input: UpdateMovieInput): Promise<Movie> {
+  return prisma.$transaction(async (tx) => {
+    if (input.isFeatured) {
+      await tx.movie.updateMany({
+        where: { isFeatured: true, NOT: { id } },
+        data: { isFeatured: false },
+      });
+    }
+    return tx.movie.update({
+      where: { id },
+      data: input,
+    });
   });
 }
 
 export async function deleteMovie(code: number): Promise<Movie> {
-  return prisma.movie.delete({
-    where: { code },
-  });
+  return prisma.movie.delete({ where: { code } });
+}
+
+export async function deleteMovieById(id: number): Promise<Movie> {
+  return prisma.movie.delete({ where: { id } });
 }
 
 export async function searchMoviesByTitle(
   query: string,
   page: number,
-  pageSize: number
+  pageSize: number,
+  publishedOnly = true
 ): Promise<PaginatedMovies> {
   const cleanQuery = query.trim();
   const where = {
+    ...(publishedOnly ? { isPublished: true } : {}),
     title: {
       contains: cleanQuery,
       mode: 'insensitive' as const,
@@ -124,8 +258,56 @@ export async function searchMoviesByTitle(
   return { items, meta };
 }
 
-export async function getAllGenres(): Promise<Array<{ name: string; key: string }>> {
+export async function queryPublishedMovies(params: {
+  q?: string;
+  genre?: string;
+  year?: number;
+  language?: string;
+  sort?: 'newest' | 'top';
+  page: number;
+  pageSize: number;
+}): Promise<PaginatedMovies> {
+  const where: Record<string, unknown> = {
+    isPublished: true,
+  };
+
+  if (params.q && params.q.trim()) {
+    where.title = { contains: params.q.trim(), mode: 'insensitive' };
+  }
+  if (params.genre && params.genre.trim()) {
+    where.genre = { contains: params.genre.trim(), mode: 'insensitive' };
+  }
+  if (params.year) {
+    where.year = params.year;
+  }
+  if (params.language && params.language.trim()) {
+    where.language = { contains: params.language.trim(), mode: 'insensitive' };
+  }
+
+  const totalItems = await prisma.movie.count({ where });
+  const meta = calculatePagination(totalItems, params.page, params.pageSize);
+
+  const orderBy =
+    params.sort === 'top'
+      ? [{ views: 'desc' as const }, { addedAt: 'desc' as const }]
+      : [{ addedAt: 'desc' as const }, { views: 'desc' as const }];
+
+  const items =
+    totalItems > 0
+      ? await prisma.movie.findMany({
+          where,
+          orderBy,
+          skip: meta.skip,
+          take: meta.pageSize,
+        })
+      : [];
+
+  return { items, meta };
+}
+
+export async function getAllGenres(publishedOnly = true): Promise<Array<{ name: string; key: string }>> {
   const rows = await prisma.movie.findMany({
+    where: publishedOnly ? { isPublished: true } : undefined,
     select: { genre: true },
     distinct: ['genre'],
   });
@@ -134,7 +316,7 @@ export async function getAllGenres(): Promise<Array<{ name: string; key: string 
 }
 
 export async function resolveGenreByKey(key: string): Promise<string | null> {
-  const genres = await getAllGenres();
+  const genres = await getAllGenres(true);
   const found = genres.find((g) => g.key === key);
   return found?.name ?? null;
 }
@@ -144,73 +326,202 @@ export async function getMoviesByGenre(
   page: number,
   pageSize: number
 ): Promise<PaginatedMovies> {
-  const where = {
-    genre: {
-      contains: genre,
-      mode: 'insensitive' as const,
-    },
-  };
-
-  const totalItems = await prisma.movie.count({ where });
-  const meta = calculatePagination(totalItems, page, pageSize);
-
-  const items =
-    totalItems > 0
-      ? await prisma.movie.findMany({
-          where,
-          orderBy: [{ addedAt: 'desc' }, { views: 'desc' }],
-          skip: meta.skip,
-          take: meta.pageSize,
-        })
-      : [];
-
-  return { items, meta };
+  return queryPublishedMovies({ genre, page, pageSize, sort: 'newest' });
 }
 
 export async function getNewMovies(page: number, pageSize: number): Promise<PaginatedMovies> {
-  const totalItems = await prisma.movie.count();
-  const meta = calculatePagination(totalItems, page, pageSize);
-
-  const items =
-    totalItems > 0
-      ? await prisma.movie.findMany({
-          orderBy: { addedAt: 'desc' },
-          skip: meta.skip,
-          take: meta.pageSize,
-        })
-      : [];
-
-  return { items, meta };
+  return queryPublishedMovies({ page, pageSize, sort: 'newest' });
 }
 
 export async function getTopMovies(page: number, pageSize: number): Promise<PaginatedMovies> {
-  const totalItems = await prisma.movie.count();
-  const meta = calculatePagination(totalItems, page, pageSize);
+  return queryPublishedMovies({ page, pageSize, sort: 'top' });
+}
 
-  const items =
-    totalItems > 0
-      ? await prisma.movie.findMany({
-          orderBy: [{ views: 'desc' }, { addedAt: 'desc' }],
-          skip: meta.skip,
-          take: meta.pageSize,
-        })
-      : [];
+export async function getHomeFeed() {
+  const [featuredCandidate, newest, top, allPublished] = await Promise.all([
+    prisma.movie.findFirst({
+      where: { isPublished: true, isFeatured: true },
+      orderBy: { updatedAt: 'desc' },
+    }),
+    prisma.movie.findMany({
+      where: { isPublished: true },
+      orderBy: { addedAt: 'desc' },
+      take: 12,
+    }),
+    prisma.movie.findMany({
+      where: { isPublished: true },
+      orderBy: [{ views: 'desc' }, { addedAt: 'desc' }],
+      take: 12,
+    }),
+    prisma.movie.findMany({
+      where: { isPublished: true },
+      orderBy: { addedAt: 'desc' },
+      take: 60,
+    }),
+  ]);
 
-  return { items, meta };
+  const featured = featuredCandidate ?? newest[0] ?? null;
+
+  const genres = extractUniqueGenres(allPublished.map((m) => m.genre));
+  const years = Array.from(new Set(allPublished.map((m) => m.year))).sort((a, b) => b - a);
+  const languages = Array.from(new Set(allPublished.map((m) => m.language.trim()).filter(Boolean))).sort();
+
+  const genreRows = genres.slice(0, 6).map((genreName) => ({
+    genre: genreName,
+    movies: allPublished
+      .filter((m) => m.genre.toLowerCase().includes(genreName.toLowerCase()))
+      .slice(0, 10)
+      .map((m) => serializeMovie(m)),
+  }));
+
+  return {
+    featured: featured ? serializeMovie(featured) : null,
+    newest: newest.map((m) => serializeMovie(m)),
+    top: top.map((m) => serializeMovie(m)),
+    genreRows: genreRows.filter((row) => row.movies.length > 0),
+    filters: {
+      genres,
+      years,
+      languages,
+    },
+  };
+}
+
+export async function isMovieFavorited(userId: bigint, movieId: number): Promise<boolean> {
+  const found = await prisma.favorite.findUnique({
+    where: { userId_movieId: { userId, movieId } },
+    select: { movieId: true },
+  });
+  return found !== null;
+}
+
+export async function toggleFavorite(userId: bigint, movieId: number): Promise<boolean> {
+  const existing = await prisma.favorite.findUnique({
+    where: { userId_movieId: { userId, movieId } },
+  });
+
+  if (existing) {
+    await prisma.favorite.delete({
+      where: { userId_movieId: { userId, movieId } },
+    });
+    return false;
+  }
+
+  await prisma.favorite.create({
+    data: { userId, movieId },
+  });
+  return true;
+}
+
+export async function getUserFavorites(userId: bigint): Promise<SerializedMovie[]> {
+  const rows = await prisma.favorite.findMany({
+    where: { userId, movie: { isPublished: true } },
+    include: { movie: true },
+    orderBy: { createdAt: 'desc' },
+    take: 50,
+  });
+  return rows.map((r) => serializeMovie(r.movie, { isFavorite: true }));
+}
+
+export async function getUserWatchHistory(userId: bigint): Promise<Array<SerializedMovie & { watchedAt: string }>> {
+  const rows = await prisma.watchHistory.findMany({
+    where: { userId, movie: { isPublished: true } },
+    include: { movie: true },
+    orderBy: { watchedAt: 'desc' },
+    take: 50,
+  });
+
+  // Deduplicate keeping most recent watch per movie
+  const seen = new Set<number>();
+  const result: Array<SerializedMovie & { watchedAt: string }> = [];
+  for (const row of rows) {
+    if (seen.has(row.movieId)) continue;
+    seen.add(row.movieId);
+    result.push({
+      ...serializeMovie(row.movie),
+      watchedAt: row.watchedAt.toISOString(),
+    });
+  }
+  return result;
+}
+
+export async function listAdminMovies(status: 'all' | 'draft' | 'published' = 'all') {
+  const where =
+    status === 'draft'
+      ? { isPublished: false }
+      : status === 'published'
+        ? { isPublished: true }
+        : undefined;
+
+  const movies = await prisma.movie.findMany({
+    where,
+    orderBy: [{ isPublished: 'asc' }, { addedAt: 'desc' }],
+    take: 200,
+  });
+  return movies.map((m) => serializeMovie(m));
 }
 
 export async function getMovieStats(): Promise<{
   totalMovies: number;
-  topMovies: Array<{ code: number; title: string; views: number }>;
+  publishedMovies: number;
+  draftMovies: number;
+  topMovies: Array<{ id: number; code: number; title: string; views: number }>;
 }> {
-  const [totalMovies, topMovies] = await Promise.all([
+  const [totalMovies, publishedMovies, draftMovies, topMovies] = await Promise.all([
     prisma.movie.count(),
+    prisma.movie.count({ where: { isPublished: true } }),
+    prisma.movie.count({ where: { isPublished: false } }),
     prisma.movie.findMany({
-      select: { code: true, title: true, views: true },
+      select: { id: true, code: true, title: true, views: true },
       orderBy: [{ views: 'desc' }, { addedAt: 'desc' }],
       take: 10,
     }),
   ]);
 
-  return { totalMovies, topMovies };
+  return { totalMovies, publishedMovies, draftMovies, topMovies };
+}
+
+export async function getDailyActivityStats(days = 7): Promise<
+  Array<{ date: string; newUsers: number; watches: number }>
+> {
+  const now = new Date();
+  const start = new Date(now);
+  start.setUTCHours(0, 0, 0, 0);
+  start.setUTCDate(start.getUTCDate() - (days - 1));
+
+  const [users, watches] = await Promise.all([
+    prisma.user.findMany({
+      where: { joinedAt: { gte: start } },
+      select: { joinedAt: true },
+    }),
+    prisma.watchHistory.findMany({
+      where: { watchedAt: { gte: start } },
+      select: { watchedAt: true },
+    }),
+  ]);
+
+  const buckets = new Map<string, { newUsers: number; watches: number }>();
+  for (let i = 0; i < days; i++) {
+    const d = new Date(start);
+    d.setUTCDate(start.getUTCDate() + i);
+    const key = d.toISOString().slice(0, 10);
+    buckets.set(key, { newUsers: 0, watches: 0 });
+  }
+
+  for (const u of users) {
+    const key = u.joinedAt.toISOString().slice(0, 10);
+    const b = buckets.get(key);
+    if (b) b.newUsers += 1;
+  }
+
+  for (const w of watches) {
+    const key = w.watchedAt.toISOString().slice(0, 10);
+    const b = buckets.get(key);
+    if (b) b.watches += 1;
+  }
+
+  return Array.from(buckets.entries()).map(([date, counts]) => ({
+    date,
+    ...counts,
+  }));
 }

@@ -108,7 +108,6 @@ export async function checkUserSubscription(
         missingChannels.push(channel);
       }
     } catch (err) {
-      // If bot is not admin or channel is unreachable, log and do not lock out the user
       logger.warn('Failed to check channel membership (is bot still admin?)', {
         channelId: channel.id,
         chatId: channel.chatId,
@@ -121,8 +120,8 @@ export async function checkUserSubscription(
   }
 
   return {
-    isSubscribed: missingChannels.length === 0,
-    missingChannels,
+    isSubscribed: missingChannels.length === 0 && erroredChannels.length === 0,
+    missingChannels: [...missingChannels, ...erroredChannels],
     erroredChannels,
   };
 }

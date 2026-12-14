@@ -62,7 +62,7 @@ describe('checkUserSubscription', () => {
     expect(result.erroredChannels).toEqual([]);
   });
 
-  it('gracefully handles getChatMember errors when bot is not admin in a channel', async () => {
+  it('blocks access when membership cannot be verified', async () => {
     const ch1 = makeChannel(1, '@broken_channel', 'Broken');
     const ch2 = makeChannel(2, '@working_channel', 'Working');
 
@@ -76,8 +76,8 @@ describe('checkUserSubscription', () => {
     };
 
     const result = await checkUserSubscription(api, 999n, [ch1, ch2]);
-    expect(result.isSubscribed).toBe(true);
-    expect(result.missingChannels).toEqual([]);
+    expect(result.isSubscribed).toBe(false);
+    expect(result.missingChannels).toEqual([ch1]);
     expect(result.erroredChannels).toEqual([ch1]);
   });
 });

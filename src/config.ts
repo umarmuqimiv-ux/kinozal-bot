@@ -1,11 +1,12 @@
 import 'dotenv/config';
+import { createHash } from 'crypto';
 
 export interface AppConfig {
   botToken: string;
   adminIds: bigint[];
   databaseUrl: string;
-  port?: number;
-  webhookUrl?: string;
+  port: number;
+  webappUrl?: string;
   webhookSecret?: string;
   useWebhook: boolean;
   rateLimitMs: number;
@@ -23,13 +24,27 @@ function parseAdminIds(raw: string | undefined): bigint[] {
     .map((id) => BigInt(id));
 }
 
-function parsePort(raw: string | undefined): number | undefined {
-  if (!raw) return undefined;
+function parsePort(raw: string | undefined): number {
+  if (!raw) return 3000;
   const num = Number(raw);
   if (!Number.isInteger(num) || num <= 0 || num > 65535) {
     throw new Error(`Invalid PORT value: "${raw}"`);
   }
   return num;
+}
+
+function normalizeBaseUrl(raw: string | undefined): string | undefined {
+  const trimmed = raw?.trim();
+  if (!trimmed) return undefined;
+  const withProtocol = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`;
+  const parsed = new URL(withProtocol);
+  if (parsed.protocol !== 'https:') {
+    throw new Error('WEBAPP_URL must use HTTPS.');
+  }
+  if (parsed.pathname !== '/' || parsed.search || parsed.hash) {
+    throw new Error('WEBAPP_URL must be a domain URL without a path, query, or fragment.');
+  }
+  return parsed.origin;
 }
 
 export function loadConfig(): AppConfig {
@@ -45,28 +60,32 @@ export function loadConfig(): AppConfig {
 
   const adminIds = parseAdminIds(process.env.ADMIN_IDS);
   const port = parsePort(process.env.PORT);
-  const webhookUrl = process.env.WEBHOOK_URL?.trim() || undefined;
-  const webhookSecret = process.env.WEBHOOK_SECRET?.trim() || undefined;
+
+  const railwayDomain = process.env.RAILWAY_PUBLIC_DOMAIN?.trim();
+  const webappUrl =
+    normalizeBaseUrl(process.env.WEBAPP_URL) ||
+    normalizeBaseUrl(process.env.WEBHOOK_URL) ||
+    (railwayDomain ? `https://${railwayDomain}` : undefined);
+
+  const webhookSecret =
+    process.env.WEBHOOK_SECRET?.trim() ||
+    createHash('sha256').update(`kinozal-webhook:${botToken}`).digest('hex');
   const mode = process.env.BOT_MODE?.trim().toLowerCase();
 
-  // Webhook activates when explicitly requested via BOT_MODE=webhook or when WEBHOOK_URL is provided alongside PORT (or default port)
-  const useWebhook = mode === 'webhook' || Boolean(webhookUrl);
-
-  if (useWebhook && !webhookUrl) {
-    throw new Error('WEBHOOK_URL environment variable is required when BOT_MODE=webhook.');
-  }
+  // Default to webhook mode when WEBAPP_URL / Railway domain is configured (unless explicitly forced to polling)
+  const useWebhook = mode === 'polling' ? false : Boolean(webappUrl);
 
   return {
     botToken,
     adminIds,
     databaseUrl,
-    port: port ?? (useWebhook ? 3000 : undefined),
-    webhookUrl,
+    port,
+    webappUrl,
     webhookSecret,
     useWebhook,
     rateLimitMs: 1000,
     broadcastBatchSize: 25,
     broadcastDelayMs: 1050,
-    pageSize: 8,
+    pageSize: 12,
   };
 }

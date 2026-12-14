@@ -8,33 +8,67 @@ datasource db {
 }
 
 model User {
-  id        BigInt   @id
-  username  String?  @db.VarChar(255)
-  firstName String   @db.VarChar(255)
-  joinedAt  DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           BigInt         @id
+  username     String?        @db.VarChar(255)
+  firstName    String         @db.VarChar(255)
+  joinedAt     DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+  favorites    Favorite[]
+  watchHistory WatchHistory[]
 
   @@index([joinedAt])
 }
 
 model Movie {
-  id          Int      @id @default(autoincrement())
-  code        Int      @unique
-  fileId      String   @db.VarChar(512)
-  fileType    String   @db.VarChar(32)
-  title       String   @db.VarChar(500)
-  description String   @db.Text
-  genre       String   @db.VarChar(255)
-  year        Int
-  language    String   @db.VarChar(128)
-  quality     String   @db.VarChar(64)
-  views       Int      @default(0)
-  addedAt     DateTime @default(now())
+  id           Int            @id @default(autoincrement())
+  code         Int            @unique
+  fileId       String         @db.VarChar(512)
+  fileType     String         @default("video") @db.VarChar(32)
+  title        String         @db.VarChar(500)
+  description  String         @default("") @db.Text
+  genre        String         @default("Boshqa") @db.VarChar(255)
+  year         Int            @default(2025)
+  language     String         @default("O'zbek tilida") @db.VarChar(128)
+  quality      String         @default("HD") @db.VarChar(64)
+  duration     Int?
+  posterFileId String?        @db.VarChar(512)
+  videoUrl     String?        @db.VarChar(1024)
+  isPublished  Boolean        @default(false)
+  isFeatured   Boolean        @default(false)
+  views        Int            @default(0)
+  addedAt      DateTime       @default(now())
+  updatedAt    DateTime       @default(now()) @updatedAt
+  favorites    Favorite[]
+  watchHistory WatchHistory[]
 
   @@index([views(sort: Desc)])
   @@index([addedAt(sort: Desc)])
   @@index([genre])
   @@index([title])
+  @@index([isPublished, isFeatured])
+}
+
+model Favorite {
+  userId    BigInt
+  movieId   Int
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  movie     Movie    @relation(fields: [movieId], references: [id], onDelete: Cascade)
+
+  @@id([userId, movieId])
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model WatchHistory {
+  id        Int      @id @default(autoincrement())
+  userId    BigInt
+  movieId   Int
+  watchedAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  movie     Movie    @relation(fields: [movieId], references: [id], onDelete: Cascade)
+
+  @@index([userId, watchedAt(sort: Desc)])
+  @@index([watchedAt])
 }
 
 model Channel {

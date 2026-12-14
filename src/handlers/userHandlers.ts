@@ -14,6 +14,7 @@ import { ensureSubscribed } from '../middlewares/subscription';
 import {
   buildGenresKeyboard,
   buildMainMenuKeyboard,
+  buildMiniAppLaunchKeyboard,
   buildPaginatedMoviesKeyboard,
 } from '../keyboards/userKeyboards';
 import { parsePositiveInt } from '../services/validation';
@@ -161,6 +162,13 @@ userHandlers.command('start', async (ctx) => {
     parse_mode: 'HTML',
     reply_markup: buildMainMenuKeyboard(),
   });
+
+  if (ctx.config.webappUrl) {
+    await ctx.reply(TEXTS.miniApp.openPrompt, {
+      parse_mode: 'HTML',
+      reply_markup: buildMiniAppLaunchKeyboard(ctx.config.webappUrl),
+    });
+  }
 
   const subscribed = await ensureSubscribed(ctx);
   if (subscribed && ctx.session.pendingDeepLinkCode) {

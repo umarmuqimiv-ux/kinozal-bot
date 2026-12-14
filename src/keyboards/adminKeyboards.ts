@@ -2,8 +2,12 @@ import { InlineKeyboard } from 'grammy';
 import type { Channel } from '@prisma/client';
 import { TEXTS } from '../texts';
 
-export function buildAdminPanelKeyboard(): InlineKeyboard {
-  return new InlineKeyboard()
+export function buildAdminPanelKeyboard(webappUrl?: string): InlineKeyboard {
+  const kb = new InlineKeyboard();
+  if (webappUrl) {
+    kb.webApp(TEXTS.admin.draftIntake.openAdminMiniApp, webappUrl).row();
+  }
+  return kb
     .text(TEXTS.admin.buttons.addMovie, 'adm:add_movie')
     .text(TEXTS.admin.buttons.editMovie, 'adm:edit_movie')
     .row()
@@ -13,10 +17,9 @@ export function buildAdminPanelKeyboard(): InlineKeyboard {
     .text(TEXTS.admin.buttons.stats, 'adm:stats')
     .text(TEXTS.admin.buttons.broadcast, 'adm:broadcast')
     .row()
-    .text(TEXTS.admin.buttons.admins, 'adm:admins')
     .text(TEXTS.admin.buttons.banUnban, 'adm:ban_menu')
-    .row()
     .text(TEXTS.admin.buttons.exportCsv, 'adm:export_csv')
+    .row()
     .text(TEXTS.admin.buttons.close, 'adm:close');
 }
 
@@ -70,14 +73,6 @@ export function buildChannelsMenuKeyboard(channels: Channel[]): InlineKeyboard {
   kb.text(TEXTS.admin.channels.addBtn, 'adm:ch_add')
     .text(TEXTS.buttons.back, 'adm:panel');
   return kb;
-}
-
-export function buildAdminsMenuKeyboard(): InlineKeyboard {
-  return new InlineKeyboard()
-    .text(TEXTS.admin.admins.addBtn, 'adm:adm_add')
-    .text(TEXTS.admin.admins.removeBtn, 'adm:adm_del')
-    .row()
-    .text(TEXTS.buttons.back, 'adm:panel');
 }
 
 export function buildBanMenuKeyboard(): InlineKeyboard {

@@ -1,15 +1,17 @@
 {
   "name": "kinozal-bot",
-  "version": "1.0.0",
-  "description": "KinoZal - Production-ready Uzbek movie-code Telegram bot built with grammY, TypeScript, PostgreSQL, and Prisma for Railway.",
+  "version": "2.0.0",
+  "description": "KinoZal - Telegram Bot & Netflix-style Telegram Mini App built with Node.js, TypeScript, grammY, Express, React, Vite, Tailwind CSS, PostgreSQL, and Prisma.",
   "main": "dist/index.js",
   "engines": {
     "node": ">=20.0.0"
   },
   "scripts": {
-    "build": "prisma generate && tsc",
+    "build": "npm --prefix web run build && prisma generate && tsc",
+    "build:backend": "prisma generate && tsc",
+    "build:frontend": "npm --prefix web run build",
     "start": "prisma migrate deploy && node dist/index.js",
-    "dev": "tsx watch src/index.ts",
+    "dev": "concurrently -n API,WEB -c cyan,magenta \"tsx watch src/index.ts\" \"npm --prefix web run dev\"",
     "test": "vitest run",
     "test:watch": "vitest",
     "prisma:generate": "prisma generate",
@@ -21,11 +23,22 @@
     "@grammyjs/runner": "^2.0.3",
     "@grammyjs/transformer-throttler": "^1.2.1",
     "@prisma/client": "^6.6.0",
+    "cors": "^2.8.5",
     "dotenv": "^16.4.7",
-    "grammy": "^1.35.0"
+    "express": "^4.21.2",
+    "express-async-errors": "^3.1.1",
+    "express-rate-limit": "^7.5.0",
+    "grammy": "^1.35.0",
+    "helmet": "^8.1.0",
+    "multer": "^1.4.5-lts.2",
+    "zod": "^3.24.2"
   },
   "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.25",
+    "@types/multer": "^1.4.12",
     "@types/node": "^22.14.0",
+    "concurrently": "^9.1.2",
     "prisma": "^6.6.0",
     "tsx": "^4.19.3",
     "typescript": "^5.8.2",

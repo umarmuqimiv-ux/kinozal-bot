@@ -49,6 +49,7 @@ describe('searchMoviesByTitle', () => {
 
     expect(mockMovieCount).toHaveBeenCalledWith({
       where: {
+        isPublished: true,
         title: {
           contains: 'qasoskor',
           mode: 'insensitive',
@@ -57,6 +58,7 @@ describe('searchMoviesByTitle', () => {
     });
     expect(mockMovieFindMany).toHaveBeenCalledWith({
       where: {
+        isPublished: true,
         title: {
           contains: 'qasoskor',
           mode: 'insensitive',

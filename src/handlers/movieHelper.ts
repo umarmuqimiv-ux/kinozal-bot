@@ -1,19 +1,24 @@
 import type { BotContext } from '../types';
-import { incrementMovieViews } from '../services/movieService';
+import { getMovieByCode, incrementMovieViews } from '../services/movieService';
+import { isEnvAdmin } from '../services/adminService';
 import { buildMovieShareKeyboard } from '../keyboards/userKeyboards';
 import { escapeHtml, TEXTS } from '../texts';
 
 export async function sendMovieByCode(ctx: BotContext, code: number): Promise<void> {
-  const movie = await incrementMovieViews(code);
-  if (!movie) {
+  const existing = await getMovieByCode(code);
+  const userIsAdmin = ctx.from?.id ? isEnvAdmin(BigInt(ctx.from.id), ctx.config.adminIds) : false;
+
+  if (!existing || (!existing.isPublished && !userIsAdmin)) {
     await ctx.reply(TEXTS.movieNotFoundByCode(code), { parse_mode: 'HTML' });
     return;
   }
 
+  const movie = await incrementMovieViews(code);
+
   const caption = TEXTS.movieCaption({
     code: movie.code,
     title: movie.title,
-    description: movie.description,
+    description: movie.description || '-',
     genre: movie.genre,
     year: movie.year,
     language: movie.language,
@@ -23,6 +28,7 @@ export async function sendMovieByCode(ctx: BotContext, code: number): Promise<vo
 
   const shareKeyboard = ctx.me?.username
     ? buildMovieShareKeyboard(ctx.me.username, {
+        id: movie.id,
         code: movie.code,
         title: movie.title,
       })
@@ -45,7 +51,6 @@ export async function sendMovieByCode(ctx: BotContext, code: number): Promise<vo
     return;
   }
 
-  // Fallback for long descriptions exceeding Telegram's 1024-char media caption limit
   const shortCaption = `🎬 <b>${escapeHtml(movie.title)}</b> (<code>${movie.code}</code>)`;
   if (movie.fileType === 'video') {
     await ctx.replyWithVideo(movie.fileId, {
