@@ -423,6 +423,9 @@ export const TEXTS = {
     },
 
     draftIntake: {
+      saveFailed:
+        `⚠️ Kino qoralamasini bazaga saqlab bo'lmadi. Video qoralama sifatida qo'shilmadi.\n` +
+        `Xatolik tafsilotlari Railway loglarida yozildi. Sozlamalarni tekshirib, qayta urinib ko'ring.`,
       backupFailed:
         `⚠️ Sozlangan zaxira kanaliga video nusxalab bo'lmadi. Kino saqlanmadi.\n` +
         `Zaxira kanalidan foydalanayotgan bo'lsangiz, botning kanalga xabar joylash huquqini tekshiring.`,

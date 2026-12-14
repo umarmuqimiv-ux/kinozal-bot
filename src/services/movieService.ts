@@ -39,6 +39,7 @@ export interface SerializedMovie {
   language: string;
   quality: string;
   duration: number | null;
+  collectionId: number | null;
   posterUrl: string | null;
   posterFileId: string | null;
   videoUrl: string | null;
@@ -64,6 +65,7 @@ export function serializeMovie(
     language: movie.language,
     quality: movie.quality,
     duration: movie.duration,
+    collectionId: movie.collectionId,
     posterUrl: movie.posterFileId ? `/api/posters/${encodeURIComponent(movie.posterFileId)}` : null,
     posterFileId: movie.posterFileId,
     videoUrl: movie.videoUrl,

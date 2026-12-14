@@ -1,16 +1,19 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   BarChart3,
   Film,
+  FolderOpen,
   ImagePlus,
   Megaphone,
   Plus,
   Settings2,
   Star,
   Trash2,
+  Tv,
   X,
 } from 'lucide-react';
 import type {
+  AdminCollection,
   AdminStatsResponse,
   AdminUserItem,
   BroadcastReport,
@@ -20,18 +23,22 @@ import type {
 import { WEB_TEXTS } from '../texts';
 import { api } from '../lib/api';
 import { hapticImpact, hapticNotification } from '../lib/telegram';
+import { CollectionsAdminPanel } from './CollectionsAdminPanel';
+import { SeriesAdminPanel } from './SeriesAdminPanel';
 
 interface AdminPageProps {
   initialDraftId?: number | null;
   onCatalogChanged: () => void;
 }
 
-type AdminSubTab = 'movies' | 'stats' | 'broadcast' | 'settings';
+type AdminSubTab = 'movies' | 'collections' | 'series' | 'stats' | 'broadcast' | 'settings';
 
 export function AdminPage({ initialDraftId, onCatalogChanged }: AdminPageProps) {
   const [subTab, setSubTab] = useState<AdminSubTab>('movies');
   const [movies, setMovies] = useState<MovieItem[]>([]);
   const [loadingMovies, setLoadingMovies] = useState(true);
+  const [movieLoadError, setMovieLoadError] = useState<string | null>(null);
+  const [movieActionError, setMovieActionError] = useState<string | null>(null);
   const [editingMovie, setEditingMovie] = useState<MovieItem | null>(null);
 
   const [stats, setStats] = useState<AdminStatsResponse | null>(null);
@@ -52,6 +59,7 @@ export function AdminPage({ initialDraftId, onCatalogChanged }: AdminPageProps) 
 
   const loadMovies = async () => {
     setLoadingMovies(true);
+    setMovieLoadError(null);
     try {
       const res = await api.adminListMovies('all');
       setMovies(res.items);
@@ -59,6 +67,10 @@ export function AdminPage({ initialDraftId, onCatalogChanged }: AdminPageProps) 
         const match = res.items.find((m) => m.id === initialDraftId);
         if (match) setEditingMovie(match);
       }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : WEB_TEXTS.auth.errorTitle;
+      console.error('[KinoZal admin] failed to load movie drafts', err);
+      setMovieLoadError(message);
     } finally {
       setLoadingMovies(false);
     }
@@ -83,10 +95,18 @@ export function AdminPage({ initialDraftId, onCatalogChanged }: AdminPageProps) 
   const handleDeleteMovie = async (movie: MovieItem) => {
     if (!window.confirm(WEB_TEXTS.admin.form.confirmDelete)) return;
     hapticImpact('medium');
-    await api.adminDeleteMovie(movie.id);
-    hapticNotification('success');
-    await loadMovies();
-    onCatalogChanged();
+    setMovieActionError(null);
+    try {
+      await api.adminDeleteMovie(movie.id);
+      hapticNotification('success');
+      await loadMovies();
+      onCatalogChanged();
+    } catch (err) {
+      const message = err instanceof Error ? err.message : WEB_TEXTS.auth.errorTitle;
+      console.error('[KinoZal admin] failed to delete movie', err);
+      setMovieActionError(message);
+      hapticNotification('error');
+    }
   };
 
   const handleBroadcast = async (e: React.FormEvent) => {
@@ -155,6 +175,8 @@ export function AdminPage({ initialDraftId, onCatalogChanged }: AdminPageProps) 
         {(
           [
             ['movies', WEB_TEXTS.admin.tabs.movies, Film],
+            ['collections', WEB_TEXTS.admin.tabs.collections, FolderOpen],
+            ['series', WEB_TEXTS.admin.series.title, Tv],
             ['stats', WEB_TEXTS.admin.tabs.stats, BarChart3],
             ['broadcast', WEB_TEXTS.admin.tabs.broadcast, Megaphone],
             ['settings', WEB_TEXTS.admin.tabs.settings, Settings2],
@@ -178,9 +200,29 @@ export function AdminPage({ initialDraftId, onCatalogChanged }: AdminPageProps) 
 
       {subTab === 'movies' && (
         <div className="space-y-5 px-4">
+          {movieActionError && (
+            <p role="alert" className="rounded-xl bg-red-500/10 p-3 text-xs text-red-300">
+              {movieActionError}
+            </p>
+          )}
           <div className="rounded-xl border border-[var(--kz-border)] bg-[var(--kz-surface)] p-3 text-xs text-[var(--kz-muted)]">
             {WEB_TEXTS.admin.draftHint}
           </div>
+          {movieLoadError && (
+            <div
+              role="alert"
+              className="flex items-center justify-between gap-3 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-300"
+            >
+              <span>{movieLoadError}</span>
+              <button
+                type="button"
+                onClick={() => void loadMovies()}
+                className="shrink-0 font-bold underline"
+              >
+                {WEB_TEXTS.retry}
+              </button>
+            </div>
+          )}
 
           <section className="space-y-2.5">
             <h2 className="text-sm font-bold text-[var(--kz-text)]">
@@ -188,7 +230,7 @@ export function AdminPage({ initialDraftId, onCatalogChanged }: AdminPageProps) 
             </h2>
             {loadingMovies ? (
               <div className="skeleton h-20 rounded-xl" />
-            ) : drafts.length === 0 ? (
+            ) : movieLoadError ? null : drafts.length === 0 ? (
               <p className="text-xs text-[var(--kz-muted)]">{WEB_TEXTS.admin.noDrafts}</p>
             ) : (
               <div className="space-y-2">
@@ -210,7 +252,7 @@ export function AdminPage({ initialDraftId, onCatalogChanged }: AdminPageProps) 
             </h2>
             {loadingMovies ? (
               <div className="skeleton h-20 rounded-xl" />
-            ) : published.length === 0 ? (
+            ) : movieLoadError ? null : published.length === 0 ? (
               <p className="text-xs text-[var(--kz-muted)]">{WEB_TEXTS.admin.noMovies}</p>
             ) : (
               <div className="space-y-2">
@@ -270,6 +312,10 @@ export function AdminPage({ initialDraftId, onCatalogChanged }: AdminPageProps) 
           </div>
         </div>
       )}
+
+      {subTab === 'collections' && <CollectionsAdminPanel />}
+
+      {subTab === 'series' && <SeriesAdminPanel />}
 
       {subTab === 'broadcast' && (
         <form onSubmit={handleBroadcast} className="space-y-3 px-4">
@@ -495,10 +541,24 @@ function EditMovieModal({
   const [posterPreview, setPosterPreview] = useState(movie.posterUrl);
   const [isPublished, setIsPublished] = useState(movie.isPublished);
   const [isFeatured, setIsFeatured] = useState(movie.isFeatured);
+  const [collections, setCollections] = useState<AdminCollection[]>([]);
+  const [collectionId, setCollectionId] = useState(
+    movie.collectionId === null ? '' : String(movie.collectionId)
+  );
 
   const [uploadingPoster, setUploadingPoster] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    api.adminListCollections()
+      .then((result) => setCollections(result.collections))
+      .catch((err) => {
+        console.error('[KinoZal admin] failed to load collections in movie editor', err);
+        setError(err instanceof Error ? err.message : WEB_TEXTS.auth.errorTitle);
+      });
+  }, []);
 
   const handlePosterUpload = async (file?: File) => {
     if (!file) return;
@@ -517,8 +577,7 @@ function EditMovieModal({
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const saveMovie = async (publish: boolean) => {
     setSaving(true);
     setError(null);
     try {
@@ -533,7 +592,8 @@ function EditMovieModal({
         duration: duration.trim() ? Number(duration) : null,
         videoUrl: videoUrl.trim() || null,
         posterFileId,
-        isPublished,
+        collectionId: collectionId ? Number(collectionId) : null,
+        isPublished: publish,
         isFeatured,
       });
       hapticNotification('success');
@@ -544,6 +604,17 @@ function EditMovieModal({
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    void saveMovie(isPublished);
+  };
+
+  const handlePublish = () => {
+    if (!formRef.current?.reportValidity()) return;
+    setIsPublished(true);
+    void saveMovie(true);
   };
 
   return (
@@ -558,7 +629,7 @@ function EditMovieModal({
           </button>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-3 text-xs">
+        <form ref={formRef} onSubmit={handleSubmit} className="space-y-3 text-xs">
           <div className="flex items-center gap-3">
             <div className="h-24 w-16 shrink-0 overflow-hidden rounded-xl bg-[var(--kz-surface-2)]">
               {posterPreview ? (
@@ -602,6 +673,22 @@ function EditMovieModal({
             <InputField label={WEB_TEXTS.admin.form.duration} value={duration} onChange={setDuration} type="number" />
           </div>
           <InputField label={WEB_TEXTS.admin.form.videoUrl} value={videoUrl} onChange={setVideoUrl} />
+
+          <label className="block font-semibold text-[var(--kz-muted)]">
+            {WEB_TEXTS.admin.form.collection}
+            <select
+              value={collectionId}
+              onChange={(event) => setCollectionId(event.target.value)}
+              className="mt-1 w-full rounded-xl border border-[var(--kz-border)] bg-[var(--kz-surface-2)] p-2.5 text-xs text-[var(--kz-text)] outline-none"
+            >
+              <option value="">{WEB_TEXTS.admin.form.noCollection}</option>
+              {collections.map((collection) => (
+                <option key={collection.id} value={collection.id}>
+                  {collection.name}
+                </option>
+              ))}
+            </select>
+          </label>
 
           <div>
             <label className="mb-1 block font-semibold text-[var(--kz-muted)]">
@@ -652,6 +739,16 @@ function EditMovieModal({
             >
               {saving ? WEB_TEXTS.loading : WEB_TEXTS.admin.form.savePublish}
             </button>
+            {!movie.isPublished && (
+              <button
+                type="button"
+                onClick={handlePublish}
+                disabled={saving || uploadingPoster}
+                className="flex-1 rounded-xl bg-emerald-600 py-2.5 font-bold text-white disabled:opacity-50"
+              >
+                {saving ? WEB_TEXTS.admin.form.publishing : WEB_TEXTS.admin.form.publishBtn}
+              </button>
+            )}
           </div>
         </form>
       </div>

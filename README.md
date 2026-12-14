@@ -16,6 +16,7 @@ KinoZal is an Uzbek-language movie bot and Telegram Mini App built with **Node.j
 ### Admin Panel
 - **Secure admin access**: Admin commands and callbacks require the single `ADMIN_ID` in a private chat. Every admin API endpoint checks the verified Telegram user ID on the server and returns 403 to everyone else.
 - **Movie intake and publishing**: Only the configured admin can upload videos/files. Videos are stored as Telegram `file_id` values in PostgreSQL, not on the Railway disk. `STORAGE_CHANNEL_ID` is optional and only needed for backup copies.
+- **Series episode intake**: Send each episode video to the bot's private chat first, then select its unpublished upload draft when adding the episode in the Mini App. The episode references the Telegram `file_id`; no video is written to local disk.
 - **Catalog management**: Add/edit/delete movies; create series, seasons, and episodes; manage collections and their movie/series membership. Deleting catalog content or a collection always requires explicit confirmation.
 - **Operations**: Manage required channels, ban/unban users, broadcast text or an image, and view activity and movie statistics.
 

@@ -11,6 +11,7 @@ export const WEB_TEXTS = {
 
   nav: {
     home: 'Bosh sahifa',
+    catalog: 'Katalog',
     search: 'Qidiruv',
     library: "Ro'yxatim",
     admin: 'Admin',
@@ -39,6 +40,24 @@ export const WEB_TEXTS = {
     newestTitle: '🆕 Yangi kinolar',
     topTitle: '🔥 Top kinolar',
     emptyCatalog: "Hozircha nashr qilingan kinolar yo'q.",
+  },
+
+  catalog: {
+    title: 'Seriallar va to‘plamlar',
+    collectionsTitle: '📁 To‘plamlar',
+    seriesTitle: '📺 Seriallar',
+    openCollection: 'To‘plamni ochish',
+    openSeries: 'Serialni ochish',
+    back: 'Orqaga',
+    noCollections: 'Hozircha to‘plamlar yo‘q.',
+    noSeries: 'Hozircha seriallar yo‘q.',
+    noItems: 'Bu to‘plamda hozircha nashr qilingan kontent yo‘q.',
+    seasonsTitle: 'Mavsumlar',
+    episodesTitle: (number: number) => `${number}-mavsum qismlari`,
+    episode: (number: number) => `${number}-qism`,
+    episodeDuration: (minutes: number) => `${minutes} daqiqa`,
+    watchEpisode: 'Qismni Telegramga yuborish',
+    episodeSent: 'Qism Telegram chatingizga yuborildi.',
   },
 
   search: {
@@ -85,6 +104,7 @@ export const WEB_TEXTS = {
     title: 'Admin boshqaruvi',
     tabs: {
       movies: 'Kinolar',
+      collections: "To'plamlar",
       stats: 'Statistika',
       broadcast: 'Xabar',
       settings: 'Kanallar & Userlar',
@@ -93,6 +113,53 @@ export const WEB_TEXTS = {
     draftHint:
       "Yangi kino qo'shish uchun videoni botning shaxsiy chatiga yuboring — u avtomatik shu yerda paydo bo'ladi.",
     publishedSection: '🎬 Nashr qilingan kinolar',
+    collections: {
+      title: "📁 To'plamlar",
+      create: "To'plam yaratish",
+      namePlaceholder: "To'plam nomi",
+      noCollections: "Hozircha to'plamlar yo'q.",
+      selectCollection: "To'plamni tanlang",
+      rename: "Nomini saqlash",
+      addItem: "Kontent qo'shish",
+      itemCodePlaceholder: "Kino yoki serial kodi",
+      itemKindMovie: 'Kino',
+      itemKindSeries: 'Serial',
+      empty: "Bu to'plamda hozircha kontent yo'q.",
+      remove: 'Chiqarish',
+      confirmRemove: (title: string) => `"${title}"ni to'plamdan chiqarasizmi?`,
+      delete: "To'plamni o'chirish",
+      confirmDelete: (name: string) =>
+        `"${name}" to'plamini o'chirishni tasdiqlaysizmi? Kinolar va seriallar o'chirilmaydi.`,
+      saved: "O'zgarishlar saqlandi.",
+    },
+    series: {
+      title: 'Seriallar va qismlar',
+      newTitle: 'Serial nomi',
+      poster: 'Poster (ixtiyoriy)',
+      create: 'Serial yaratish',
+      noSeries: 'Hozircha seriallar yo‘q.',
+      code: 'Kod',
+      addSeason: 'Mavsum qo‘shish',
+      seasonNumber: 'Mavsum raqami',
+      seasons: 'Mavsumlar',
+      noSeasons: 'Hali mavsum qo‘shilmagan.',
+      episodes: 'qism',
+      addEpisode: 'Qism qo‘shish',
+      episodeNumber: 'Qism raqami',
+      videoDraft: 'Botga yuborilgan video qoralamasini tanlang',
+      noDrafts: 'Qism videosi uchun avval botga video yuboring.',
+      draftUploadHint:
+        'Qism videosini avval botning shaxsiy chatiga yuboring. U qoralama bo‘lib saqlanadi; shu ro‘yxatdan tanlang.',
+      deleteSeries: "Serialni o‘chirish",
+      confirmDeleteSeries: (title: string) =>
+        `"${title}" serialini, barcha mavsumlari va qismlari bilan o‘chirishni tasdiqlaysizmi?`,
+      deleteSeason: "Mavsumni o‘chirish",
+      confirmDeleteSeason: (number: number) =>
+        `${number}-mavsum va undagi barcha qismlarni o‘chirishni tasdiqlaysizmi?`,
+      deleteEpisode: "Qismni o‘chirish",
+      confirmDeleteEpisode: (number: number) =>
+        `${number}-qismni o‘chirishni tasdiqlaysizmi?`,
+    },
     noDrafts: "Yangi yuklangan qoralamalar yo'q.",
     noMovies: "Kinolar topilmadi.",
     statusDraft: 'Qoralama',
@@ -113,9 +180,13 @@ export const WEB_TEXTS = {
       quality: 'Sifat',
       duration: 'Davomiyligi (daqiqa)',
       videoUrl: 'Tashqi video URL (ixtiyoriy, masalan R2)',
+      collection: "To‘plam",
+      noCollection: "To‘plamsiz",
       isPublished: 'Nashr qilish (foydalanuvchilarga ko‘rinsin)',
       isFeatured: 'Bosh sahifa banneriga chiqarish',
       savePublish: 'Saqlash',
+      publishBtn: '🚀 Nashr qilish',
+      publishing: 'Nashr qilinmoqda...',
       confirmDelete: "Haqiqatan ham bu kinoni o'chirmoqchimisiz?",
     },
 

@@ -19,6 +19,35 @@ export async function listCollections() {
   return prisma.collection.findMany({ orderBy: { name: 'asc' } });
 }
 
+export async function listAdminCollections() {
+  return prisma.collection.findMany({
+    orderBy: { name: 'asc' },
+    include: { _count: { select: { movies: true, series: true } } },
+  });
+}
+
+export async function getAdminCollectionContents(id: number) {
+  const collection = await prisma.collection.findUnique({
+    where: { id },
+    select: { id: true, name: true },
+  });
+  if (!collection) return null;
+
+  const [movies, series] = await Promise.all([
+    prisma.movie.findMany({
+      where: { collectionId: id },
+      select: { id: true, code: true, title: true, isPublished: true },
+      orderBy: { addedAt: 'desc' },
+    }),
+    prisma.series.findMany({
+      where: { collectionId: id },
+      select: { id: true, code: true, title: true, isPublished: true },
+      orderBy: { createdAt: 'desc' },
+    }),
+  ]);
+  return { collection, movies, series };
+}
+
 export async function getCollectionByName(name: string) {
   return prisma.collection.findUnique({ where: { name } });
 }
@@ -76,7 +105,26 @@ export async function createSeries(input: {
 export async function listAdminSeries() {
   return prisma.series.findMany({
     orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    include: { _count: { select: { seasons: true } } },
+    include: {
+      seasons: {
+        orderBy: { number: 'asc' },
+        include: { _count: { select: { episodes: true } } },
+      },
+    },
+  });
+}
+
+export async function getAdminSeriesById(id: number) {
+  return prisma.series.findUnique({
+    where: { id },
+    include: {
+      seasons: {
+        orderBy: { number: 'asc' },
+        include: {
+          episodes: { orderBy: { number: 'asc' } },
+        },
+      },
+    },
   });
 }
 
@@ -93,6 +141,10 @@ export async function getAdminSeason(seriesId: number, number: number) {
     where: { seriesId_number: { seriesId, number } },
     include: { series: true },
   });
+}
+
+export async function getAdminSeasonById(id: number) {
+  return prisma.season.findUnique({ where: { id }, include: { series: true } });
 }
 
 export async function createEpisode(input: {
@@ -115,6 +167,13 @@ export async function getAdminEpisode(seasonId: number, number: number) {
   });
 }
 
+export async function getAdminEpisodeById(id: number) {
+  return prisma.episode.findUnique({
+    where: { id },
+    include: { season: { include: { series: true } } },
+  });
+}
+
 export async function deleteSeries(id: number) {
   return prisma.series.delete({ where: { id } });
 }
@@ -130,7 +189,7 @@ export async function deleteEpisode(id: number) {
 export async function listPublicCollections(
   page: number,
   pageSize: number
-): Promise<PaginatedResult<Collection>> {
+): Promise<PaginatedResult<Collection & { _count: { movies: number; series: number } }>> {
   const where = {
     OR: [
       { movies: { some: { isPublished: true } } },
@@ -144,6 +203,14 @@ export async function listPublicCollections(
     orderBy: { name: 'asc' },
     skip: meta.skip,
     take: meta.pageSize,
+    include: {
+      _count: {
+        select: {
+          movies: { where: { isPublished: true } },
+          series: { where: { isPublished: true } },
+        },
+      },
+    },
   });
   return { items, meta };
 }

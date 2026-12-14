@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Bookmark, Film, Home, Search, ShieldCheck } from 'lucide-react';
+import { Bookmark, BookOpen, Film, Home, Search, ShieldCheck } from 'lucide-react';
 import type { HomeFeed, MeResponse, MovieItem } from './types';
 import { WEB_TEXTS } from './texts';
 import { ApiError, api } from './lib/api';
@@ -14,10 +14,11 @@ import { SearchPage } from './pages/SearchPage';
 import { LibraryPage } from './pages/LibraryPage';
 import { MovieDetailPage } from './pages/MovieDetailPage';
 import { AdminPage } from './pages/AdminPage';
+import { CatalogPage } from './pages/CatalogPage';
 import { HomeSkeleton } from './components/Skeletons';
 import { SubscriptionGate } from './components/SubscriptionGate';
 
-type Tab = 'home' | 'search' | 'library' | 'admin';
+type Tab = 'home' | 'catalog' | 'search' | 'library' | 'admin';
 
 export function App() {
   const [me, setMe] = useState<MeResponse | null>(null);
@@ -179,6 +180,10 @@ export function App() {
             <SearchPage filtersMeta={feed?.filters ?? null} onSelectMovie={handleSelectMovie} />
           )}
 
+          {tab === 'catalog' && (
+            <CatalogPage onSelectMovie={(movieId) => setSelectedMovieId(movieId)} />
+          )}
+
           {tab === 'library' && <LibraryPage onSelectMovie={handleSelectMovie} />}
 
           {/* Extra Admin tab shown strictly when server-verified user.isAdmin is true */}
@@ -189,7 +194,7 @@ export function App() {
           <nav className="fixed inset-x-0 bottom-0 z-40 border-t border-[var(--kz-border)] bg-[var(--kz-bg)]/95 pb-safe backdrop-blur-lg">
             <div
               className={`mx-auto grid max-w-lg ${
-                me.user.isAdmin ? 'grid-cols-4' : 'grid-cols-3'
+                me.user.isAdmin ? 'grid-cols-5' : 'grid-cols-4'
               }`}
             >
               <NavButton
@@ -199,6 +204,15 @@ export function App() {
                 onClick={() => {
                   hapticSelection();
                   setTab('home');
+                }}
+              />
+              <NavButton
+                active={tab === 'catalog'}
+                icon={BookOpen}
+                label={WEB_TEXTS.nav.catalog}
+                onClick={() => {
+                  hapticSelection();
+                  setTab('catalog');
                 }}
               />
               <NavButton

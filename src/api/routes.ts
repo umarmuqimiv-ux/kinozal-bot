@@ -38,6 +38,37 @@ import { buildMovieShareKeyboard } from '../keyboards/userKeyboards';
 import { normalizeChannelIdentifier } from '../services/validation';
 import { logger } from '../services/logger';
 import { TEXTS } from '../texts';
+import {
+  createEpisode,
+  createSeason,
+  createCollection,
+  createSeries,
+  deleteEpisode,
+  deleteCollection,
+  deleteSeason,
+  deleteSeries,
+  getAdminEpisode,
+  getAdminEpisodeById,
+  getAdminCollectionContents,
+  getAdminSeason,
+  getAdminSeasonById,
+  getAdminSeriesById,
+  getCollectionByName,
+  getPublicCollection,
+  getPublicEpisode,
+  getPublicSeason,
+  getPublicSeries,
+  getSeriesByCode,
+  listAdminSeries,
+  listAdminCollections,
+  listPublicCollectionEntries,
+  listPublicCollections,
+  listPublicEpisodes,
+  listPublicSeries,
+  renameCollection,
+  setMovieCollection,
+  setSeriesCollection,
+} from '../services/catalogService';
 
 class UploadValidationError extends Error {
   public readonly status = 400;
@@ -86,6 +117,7 @@ const updateMovieSchema = z.object({
     .optional(),
   isPublished: z.boolean().optional(),
   isFeatured: z.boolean().optional(),
+  collectionId: z.number().int().positive().nullable().optional(),
 });
 
 const banUserSchema = z.object({
@@ -99,6 +131,29 @@ const addChannelSchema = z.object({
 
 const broadcastSchema = z.object({
   text: z.string().trim().max(4000).default(''),
+});
+
+const collectionSchema = z.object({
+  name: z.string().trim().min(1).max(255),
+});
+
+const collectionItemSchema = z.object({
+  kind: z.enum(['movie', 'series']),
+  code: z.coerce.number().int().positive(),
+});
+
+const createSeriesSchema = z.object({
+  title: z.string().trim().min(1).max(500),
+  posterFileId: z.string().trim().min(5).max(512).nullable().optional(),
+});
+
+const seasonSchema = z.object({
+  number: z.coerce.number().int().min(1).max(1000),
+});
+
+const episodeSchema = z.object({
+  number: z.coerce.number().int().min(1).max(10000),
+  sourceMovieId: z.coerce.number().int().positive(),
 });
 
 function parseIdParam(raw: unknown): number | null {
@@ -243,6 +298,156 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
     });
   });
 
+  router.get('/catalog/collections', async (req: Request, res: Response) => {
+    const parsed = moviesQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Noto‘g‘ri sahifalash parametrlari.' });
+      return;
+    }
+    const { items, meta } = await listPublicCollections(
+      parsed.data.page,
+      parsed.data.pageSize
+    );
+    res.json({ items, meta });
+  });
+
+  router.get('/catalog/collections/:id', async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Noto‘g‘ri to‘plam ID.' });
+      return;
+    }
+    const collection = await getPublicCollection(id);
+    if (!collection) {
+      res.status(404).json({ error: 'To‘plam topilmadi.' });
+      return;
+    }
+    const parsed = moviesQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Noto‘g‘ri sahifalash parametrlari.' });
+      return;
+    }
+    const { items, meta } = await listPublicCollectionEntries(
+      id,
+      parsed.data.page,
+      parsed.data.pageSize
+    );
+    res.json({ collection, items, meta });
+  });
+
+  router.get('/catalog/series', async (req: Request, res: Response) => {
+    const parsed = z.object({
+      page: z.coerce.number().int().min(1).default(1),
+      pageSize: z.coerce.number().int().min(1).max(40).default(16),
+      collectionId: z.coerce.number().int().positive().optional(),
+    }).safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Noto‘g‘ri serial qidiruv parametrlari.' });
+      return;
+    }
+    const { items, meta } = await listPublicSeries(
+      parsed.data.page,
+      parsed.data.pageSize,
+      parsed.data.collectionId
+    );
+    res.json({
+      items: items.map((series) => ({
+        ...series,
+        posterUrl: series.posterFileId
+          ? `/api/posters/${encodeURIComponent(series.posterFileId)}`
+          : null,
+      })),
+      meta,
+    });
+  });
+
+  router.get('/catalog/series/:id', async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Noto‘g‘ri serial ID.' });
+      return;
+    }
+    const series = await getPublicSeries(id);
+    if (!series) {
+      res.status(404).json({ error: 'Serial topilmadi.' });
+      return;
+    }
+    res.json({
+      series: {
+        ...series,
+        posterUrl: series.posterFileId
+          ? `/api/posters/${encodeURIComponent(series.posterFileId)}`
+          : null,
+      },
+    });
+  });
+
+  router.get('/catalog/seasons/:id/episodes', async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Noto‘g‘ri mavsum ID.' });
+      return;
+    }
+    const season = await getPublicSeason(id);
+    if (!season) {
+      res.status(404).json({ error: 'Mavsum topilmadi.' });
+      return;
+    }
+    const parsed = z.object({
+      page: z.coerce.number().int().min(1).default(1),
+      pageSize: z.coerce.number().int().min(1).max(40).default(16),
+    }).safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Noto‘g‘ri sahifalash parametrlari.' });
+      return;
+    }
+    const { items, meta } = await listPublicEpisodes(
+      id,
+      parsed.data.page,
+      parsed.data.pageSize
+    );
+    res.json({
+      season: { id: season.id, number: season.number, series: { id: season.series.id, title: season.series.title } },
+      items: items.map(({ id: episodeId, number, duration }) => ({
+        id: episodeId,
+        number,
+        duration,
+      })),
+      meta,
+    });
+  });
+
+  router.post('/catalog/episodes/:id/watch', async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Noto‘g‘ri qism ID.' });
+      return;
+    }
+    const episode = await getPublicEpisode(id);
+    if (!episode) {
+      res.status(404).json({ error: 'Qism topilmadi.' });
+      return;
+    }
+    const { series } = episode.season;
+    const caption = `📺 ${series.title} · ${episode.season.number}-mavsum · ${episode.number}-qism`;
+    try {
+      if (episode.fileType === 'video') {
+        await bot.api.sendVideo(Number(req.tgUser!.id), episode.fileId, { caption });
+      } else {
+        await bot.api.sendDocument(Number(req.tgUser!.id), episode.fileId, { caption });
+      }
+    } catch (err) {
+      logger.warn('Failed to deliver episode to user Telegram chat', {
+        userId: req.tgUser!.id.toString(),
+        episodeId: episode.id,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      res.status(502).json({ error: 'Qismni Telegram chatga yuborib bo‘lmadi.' });
+      return;
+    }
+    res.json({ ok: true, message: 'Qism Telegram chatingizga yuborildi.' });
+  });
+
   // Movie detail
   router.get('/movies/:id', async (req: Request, res: Response) => {
     const id = parseIdParam(req.params.id);
@@ -347,11 +552,342 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
   const adminRouter = Router();
   adminRouter.use(adminOnly);
 
+  adminRouter.get('/collections', async (_req: Request, res: Response) => {
+    const collections = await listAdminCollections();
+    res.json({ collections });
+  });
+
+  adminRouter.post('/collections', async (req: Request, res: Response) => {
+    const parsed = collectionSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'To‘plam nomi noto‘g‘ri.' });
+      return;
+    }
+    if (await getCollectionByName(parsed.data.name)) {
+      res.status(409).json({ error: 'Bunday nomli to‘plam allaqachon mavjud.' });
+      return;
+    }
+    const collection = await createCollection(parsed.data.name);
+    logger.info('Admin created collection', {
+      userId: req.tgUser!.id.toString(),
+      collectionId: collection.id,
+    });
+    res.status(201).json({ collection });
+  });
+
+  adminRouter.get('/collections/:id/items', async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Noto‘g‘ri to‘plam ID.' });
+      return;
+    }
+    const contents = await getAdminCollectionContents(id);
+    if (!contents) {
+      res.status(404).json({ error: 'To‘plam topilmadi.' });
+      return;
+    }
+    res.json(contents);
+  });
+
+  adminRouter.patch('/collections/:id', async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    const parsed = collectionSchema.safeParse(req.body);
+    if (!id || !parsed.success) {
+      res.status(400).json({ error: 'To‘plam ma‘lumotlari noto‘g‘ri.' });
+      return;
+    }
+    const contents = await getAdminCollectionContents(id);
+    if (!contents) {
+      res.status(404).json({ error: 'To‘plam topilmadi.' });
+      return;
+    }
+    const duplicate = await getCollectionByName(parsed.data.name);
+    if (duplicate && duplicate.id !== id) {
+      res.status(409).json({ error: 'Bunday nomli to‘plam allaqachon mavjud.' });
+      return;
+    }
+    const collection = await renameCollection(id, parsed.data.name);
+    res.json({ collection });
+  });
+
+  adminRouter.post('/collections/:id/items', async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    const parsed = collectionItemSchema.safeParse(req.body);
+    if (!id || !parsed.success) {
+      res.status(400).json({ error: 'Kontent ma‘lumotlari noto‘g‘ri.' });
+      return;
+    }
+    const collection = await getAdminCollectionContents(id);
+    if (!collection) {
+      res.status(404).json({ error: 'To‘plam topilmadi.' });
+      return;
+    }
+
+    if (parsed.data.kind === 'movie') {
+      const movie = await getMovieByCode(parsed.data.code);
+      if (!movie) {
+        res.status(404).json({ error: 'Kino kodi topilmadi.' });
+        return;
+      }
+      await setMovieCollection(movie.code, id);
+      res.json({ ok: true });
+      return;
+    }
+
+    const series = await getSeriesByCode(parsed.data.code);
+    if (!series) {
+      res.status(404).json({ error: 'Serial kodi topilmadi.' });
+      return;
+    }
+    await setSeriesCollection(series.code, id);
+    res.json({ ok: true });
+  });
+
+  adminRouter.delete('/collections/:id/items/:kind/:code', async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    const code = parseIdParam(req.params.code);
+    const kind = req.params.kind;
+    if (!id || !code || (kind !== 'movie' && kind !== 'series')) {
+      res.status(400).json({ error: 'Kontent manzili noto‘g‘ri.' });
+      return;
+    }
+    const collection = await getAdminCollectionContents(id);
+    if (!collection) {
+      res.status(404).json({ error: 'To‘plam topilmadi.' });
+      return;
+    }
+
+    if (kind === 'movie') {
+      const movie = await getMovieByCode(code);
+      if (!movie || movie.collectionId !== id) {
+        res.status(404).json({ error: 'Kino bu to‘plamda topilmadi.' });
+        return;
+      }
+      await setMovieCollection(code, null);
+    } else {
+      const series = await getSeriesByCode(code);
+      if (!series || series.collectionId !== id) {
+        res.status(404).json({ error: 'Serial bu to‘plamda topilmadi.' });
+        return;
+      }
+      await setSeriesCollection(code, null);
+    }
+    res.json({ ok: true });
+  });
+
+  adminRouter.delete('/collections/:id', async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Noto‘g‘ri to‘plam ID.' });
+      return;
+    }
+    const contents = await getAdminCollectionContents(id);
+    if (!contents) {
+      res.status(404).json({ error: 'To‘plam topilmadi.' });
+      return;
+    }
+    await deleteCollection(id);
+    logger.info('Admin deleted collection without deleting its movies or series', {
+      userId: req.tgUser!.id.toString(),
+      collectionId: id,
+    });
+    res.json({ ok: true });
+  });
+
+  adminRouter.get('/series', async (req: Request, res: Response) => {
+    const series = await listAdminSeries();
+    logger.info('Admin series list loaded', {
+      userId: req.tgUser!.id.toString(),
+      count: series.length,
+    });
+    res.json({ items: series });
+  });
+
+  adminRouter.post('/series', async (req: Request, res: Response) => {
+    const parsed = createSeriesSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: 'Serial ma’lumotlari noto‘g‘ri.' });
+      return;
+    }
+    const series = await createSeries(parsed.data);
+    logger.info('Admin created series', {
+      userId: req.tgUser!.id.toString(),
+      seriesId: series.id,
+      code: series.code,
+    });
+    res.status(201).json({ series });
+  });
+
+  adminRouter.get('/series/:id', async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Noto‘g‘ri serial ID.' });
+      return;
+    }
+    const series = await getAdminSeriesById(id);
+    if (!series) {
+      res.status(404).json({ error: 'Serial topilmadi.' });
+      return;
+    }
+    res.json({
+      series: {
+        id: series.id,
+        code: series.code,
+        title: series.title,
+        posterFileId: series.posterFileId,
+        isPublished: series.isPublished,
+        seasons: series.seasons.map((season) => ({
+          id: season.id,
+          number: season.number,
+          episodes: season.episodes.map((episode) => ({
+            id: episode.id,
+            number: episode.number,
+            duration: episode.duration,
+          })),
+        })),
+      },
+    });
+  });
+
+  adminRouter.post('/series/:id/seasons', async (req: Request, res: Response) => {
+    const seriesId = parseIdParam(req.params.id);
+    const parsed = seasonSchema.safeParse(req.body);
+    if (!seriesId || !parsed.success) {
+      res.status(400).json({ error: 'Mavsum ma’lumotlari noto‘g‘ri.' });
+      return;
+    }
+    const series = await getAdminSeriesById(seriesId);
+    if (!series) {
+      res.status(404).json({ error: 'Serial topilmadi.' });
+      return;
+    }
+    if (await getAdminSeason(seriesId, parsed.data.number)) {
+      res.status(409).json({ error: 'Bu mavsum allaqachon mavjud.' });
+      return;
+    }
+    const season = await createSeason(seriesId, parsed.data.number);
+    logger.info('Admin created series season', {
+      userId: req.tgUser!.id.toString(),
+      seriesId,
+      seasonId: season.id,
+      number: season.number,
+    });
+    res.status(201).json({ season });
+  });
+
+  adminRouter.post('/seasons/:id/episodes', async (req: Request, res: Response) => {
+    const seasonId = parseIdParam(req.params.id);
+    const parsed = episodeSchema.safeParse(req.body);
+    if (!seasonId || !parsed.success) {
+      res.status(400).json({ error: 'Qism ma’lumotlari noto‘g‘ri.' });
+      return;
+    }
+    const season = await getAdminSeasonById(seasonId);
+    if (!season) {
+      res.status(404).json({ error: 'Mavsum topilmadi.' });
+      return;
+    }
+    if (await getAdminEpisode(seasonId, parsed.data.number)) {
+      res.status(409).json({ error: 'Bu qism allaqachon mavjud.' });
+      return;
+    }
+    const sourceMovie = await getMovieById(parsed.data.sourceMovieId);
+    if (!sourceMovie || sourceMovie.isPublished) {
+      res.status(400).json({
+        error: 'Qism videosi uchun botga yuborilgan nashr qilinmagan videoni tanlang.',
+      });
+      return;
+    }
+    const episode = await createEpisode({
+      seasonId,
+      number: parsed.data.number,
+      fileId: sourceMovie.fileId,
+      fileType: sourceMovie.fileType === 'document' ? 'document' : 'video',
+      storageMessageId: sourceMovie.storageMessageId,
+      duration: sourceMovie.duration,
+    });
+    logger.info('Admin created series episode from uploaded draft video', {
+      userId: req.tgUser!.id.toString(),
+      seriesId: season.seriesId,
+      seasonId,
+      episodeId: episode.id,
+      number: episode.number,
+    });
+    res.status(201).json({
+      episode: { id: episode.id, seasonId: episode.seasonId, number: episode.number },
+    });
+  });
+
+  adminRouter.delete('/series/:id', async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Noto‘g‘ri serial ID.' });
+      return;
+    }
+    const series = await getAdminSeriesById(id);
+    if (!series) {
+      res.status(404).json({ error: 'Serial topilmadi.' });
+      return;
+    }
+    await deleteSeries(id);
+    logger.info('Admin deleted series and its seasons and episodes', {
+      userId: req.tgUser!.id.toString(),
+      seriesId: id,
+    });
+    res.json({ ok: true });
+  });
+
+  adminRouter.delete('/seasons/:id', async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Noto‘g‘ri mavsum ID.' });
+      return;
+    }
+    const season = await getAdminSeasonById(id);
+    if (!season) {
+      res.status(404).json({ error: 'Mavsum topilmadi.' });
+      return;
+    }
+    await deleteSeason(id);
+    logger.info('Admin deleted season and its episodes', {
+      userId: req.tgUser!.id.toString(),
+      seriesId: season.seriesId,
+      seasonId: id,
+    });
+    res.json({ ok: true });
+  });
+
+  adminRouter.delete('/episodes/:id', async (req: Request, res: Response) => {
+    const id = parseIdParam(req.params.id);
+    if (!id) {
+      res.status(400).json({ error: 'Noto‘g‘ri qism ID.' });
+      return;
+    }
+    const episode = await getAdminEpisodeById(id);
+    if (!episode) {
+      res.status(404).json({ error: 'Qism topilmadi.' });
+      return;
+    }
+    await deleteEpisode(id);
+    logger.info('Admin deleted series episode', {
+      userId: req.tgUser!.id.toString(),
+      seriesId: episode.season.seriesId,
+      seasonId: episode.seasonId,
+      episodeId: id,
+    });
+    res.json({ ok: true });
+  });
+
   adminRouter.get('/movies', async (req: Request, res: Response) => {
     const statusRaw = typeof req.query.status === 'string' ? req.query.status : 'all';
     const status =
       statusRaw === 'draft' || statusRaw === 'published' ? statusRaw : 'all';
     const items = await listAdminMovies(status);
+    logger.info('Admin movie drafts loaded', {
+      userId: req.tgUser!.id.toString(),
+      status,
+      count: items.length,
+    });
     res.json({ items });
   });
 
@@ -395,9 +931,19 @@ export function createApiRouter(bot: Bot<BotContext>, config: AppConfig): Router
 
     const data = parsed.data;
     if (data.code && data.code !== existing.code) {
-      const codeTaken = await getMovieByCode(data.code);
-      if (codeTaken) {
+      const [movieCodeTaken, seriesCodeTaken] = await Promise.all([
+        getMovieByCode(data.code),
+        getSeriesByCode(data.code),
+      ]);
+      if (movieCodeTaken || seriesCodeTaken) {
         res.status(409).json({ error: `${data.code} kodi allaqachon band.` });
+        return;
+      }
+    }
+    if (data.collectionId !== undefined && data.collectionId !== null) {
+      const collection = await getAdminCollectionContents(data.collectionId);
+      if (!collection) {
+        res.status(404).json({ error: 'Tanlangan to‘plam topilmadi.' });
         return;
       }
     }

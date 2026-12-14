@@ -1,12 +1,20 @@
 import { getTelegramInitData } from './telegram';
 import type {
   AdminStatsResponse,
+  AdminSeries,
+  AdminSeriesDetails,
+  AdminCollection,
+  AdminCollectionContents,
   AdminUserItem,
   BroadcastReport,
   ChannelItem,
   HomeFeed,
   MeResponse,
   MovieItem,
+  CatalogCollection,
+  CatalogEntry,
+  CatalogSeries,
+  PublicSeriesDetails,
 } from '../types';
 
 export class ApiError extends Error {
@@ -67,6 +75,25 @@ export const api = {
   checkSubscription: () =>
     request<{ isSubscribed: boolean; missingChannels: ChannelItem[] }>('/subscription'),
   getHomeFeed: () => request<HomeFeed>('/movies/home'),
+  listCatalogCollections: () =>
+    request<{ items: CatalogCollection[] }>('/catalog/collections?pageSize=40'),
+  getCatalogCollection: (id: number) =>
+    request<{ collection: { id: number; name: string }; items: CatalogEntry[] }>(
+      `/catalog/collections/${id}?pageSize=40`
+    ),
+  listCatalogSeries: () =>
+    request<{ items: CatalogSeries[] }>('/catalog/series?pageSize=40'),
+  getCatalogSeries: (id: number) =>
+    request<{ series: PublicSeriesDetails }>(`/catalog/series/${id}`),
+  listSeasonEpisodes: (id: number) =>
+    request<{
+      season: { id: number; number: number; series: { id: number; title: string } };
+      items: Array<{ id: number; number: number; duration: number | null }>;
+    }>(`/catalog/seasons/${id}/episodes?pageSize=40`),
+  watchEpisode: (id: number) =>
+    request<{ ok: boolean; message: string }>(`/catalog/episodes/${id}/watch`, {
+      method: 'POST',
+    }),
   searchMovies: (params: {
     q?: string;
     genre?: string;
@@ -102,6 +129,59 @@ export const api = {
   // Admin endpoints
   adminListMovies: (status: 'all' | 'draft' | 'published' = 'all') =>
     request<{ items: MovieItem[] }>(`/admin/movies?status=${status}`),
+  adminListSeries: () => request<{ items: AdminSeries[] }>('/admin/series'),
+  adminGetSeries: (id: number) =>
+    request<{ series: AdminSeriesDetails }>(`/admin/series/${id}`),
+  adminCreateSeries: (title: string, posterFileId?: string | null) =>
+    request<{
+      series: { id: number; code: number; title: string; posterFileId: string | null; isPublished: boolean };
+    }>('/admin/series', {
+      method: 'POST',
+      body: JSON.stringify({ title, posterFileId }),
+    }),
+  adminCreateSeason: (seriesId: number, number: number) =>
+    request<{ season: { id: number; number: number } }>(`/admin/series/${seriesId}/seasons`, {
+      method: 'POST',
+      body: JSON.stringify({ number }),
+    }),
+  adminCreateEpisode: (seasonId: number, number: number, sourceMovieId: number) =>
+    request<{ episode: { id: number; seasonId: number; number: number } }>(
+      `/admin/seasons/${seasonId}/episodes`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ number, sourceMovieId }),
+      }
+    ),
+  adminDeleteSeries: (id: number) =>
+    request<{ ok: boolean }>(`/admin/series/${id}`, { method: 'DELETE' }),
+  adminDeleteSeason: (id: number) =>
+    request<{ ok: boolean }>(`/admin/seasons/${id}`, { method: 'DELETE' }),
+  adminDeleteEpisode: (id: number) =>
+    request<{ ok: boolean }>(`/admin/episodes/${id}`, { method: 'DELETE' }),
+  adminListCollections: () => request<{ collections: AdminCollection[] }>('/admin/collections'),
+  adminGetCollectionItems: (id: number) =>
+    request<AdminCollectionContents>(`/admin/collections/${id}/items`),
+  adminCreateCollection: (name: string) =>
+    request<{ collection: AdminCollection }>('/admin/collections', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+  adminRenameCollection: (id: number, name: string) =>
+    request<{ collection: AdminCollection }>(`/admin/collections/${id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ name }),
+    }),
+  adminDeleteCollection: (id: number) =>
+    request<{ ok: boolean }>(`/admin/collections/${id}`, { method: 'DELETE' }),
+  adminAddCollectionItem: (id: number, kind: 'movie' | 'series', code: number) =>
+    request<{ ok: boolean }>(`/admin/collections/${id}/items`, {
+      method: 'POST',
+      body: JSON.stringify({ kind, code }),
+    }),
+  adminRemoveCollectionItem: (id: number, kind: 'movie' | 'series', code: number) =>
+    request<{ ok: boolean }>(`/admin/collections/${id}/items/${kind}/${code}`, {
+      method: 'DELETE',
+    }),
   adminUploadPoster: (file: File) => {
     const fd = new FormData();
     fd.append('poster', file);

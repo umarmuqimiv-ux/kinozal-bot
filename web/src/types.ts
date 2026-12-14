@@ -33,6 +33,7 @@ export interface MovieItem {
   language: string;
   quality: string;
   duration: number | null;
+  collectionId: number | null;
   posterUrl: string | null;
   posterFileId: string | null;
   videoUrl: string | null;
@@ -87,6 +88,80 @@ export interface AdminUserItem {
   joinedAt: string;
   isBanned: boolean;
   banReason: string | null;
+}
+
+export interface AdminCollection {
+  id: number;
+  name: string;
+  _count: {
+    movies: number;
+    series: number;
+  };
+}
+
+export interface AdminCollectionItem {
+  id: number;
+  code: number;
+  title: string;
+  isPublished: boolean;
+}
+
+export interface AdminCollectionContents {
+  collection: { id: number; name: string };
+  movies: AdminCollectionItem[];
+  series: AdminCollectionItem[];
+}
+
+export interface CatalogCollection {
+  id: number;
+  name: string;
+  _count: { movies: number; series: number };
+}
+
+export interface CatalogEntry {
+  id: number;
+  kind: 'movie' | 'series';
+  code: number;
+  title: string;
+  createdAt: string;
+}
+
+export interface CatalogSeries {
+  id: number;
+  code: number;
+  title: string;
+  posterFileId: string | null;
+  posterUrl: string | null;
+  isPublished: boolean;
+}
+
+export interface AdminSeries {
+  id: number;
+  code: number;
+  title: string;
+  posterFileId: string | null;
+  isPublished: boolean;
+  seasons: Array<{
+    id: number;
+    number: number;
+    _count: { episodes: number };
+  }>;
+}
+
+export interface AdminSeriesDetails extends Omit<AdminSeries, 'seasons'> {
+  seasons: Array<{
+    id: number;
+    number: number;
+    episodes: Array<{ id: number; number: number; duration: number | null }>;
+  }>;
+}
+
+export interface PublicSeriesDetails extends CatalogSeries {
+  seasons: Array<{
+    id: number;
+    number: number;
+    _count: { episodes: number };
+  }>;
 }
 
 export interface BroadcastReport {

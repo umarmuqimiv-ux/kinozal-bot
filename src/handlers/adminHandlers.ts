@@ -35,9 +35,13 @@ function extractVideoTitle(rawName?: string, caption?: string): string {
 adminHandlers.on(['message:video', 'message:document'], async (ctx, next) => {
   const userId = ctx.from?.id;
   if (!userId || !isEnvAdmin(BigInt(userId), ctx.config.adminIds)) {
+    if (ctx.chat?.type === 'private' && userId) {
+      logger.warn('Ignoring private media from a non-admin account', { userId });
+    }
     return next();
   }
   if (ctx.chat?.type !== 'private') {
+    logger.warn('Ignoring admin media upload outside a private chat', { userId, chatType: ctx.chat?.type });
     return next();
   }
 
@@ -69,6 +73,13 @@ adminHandlers.on(['message:video', 'message:document'], async (ctx, next) => {
     return next();
   }
 
+  logger.info('Received admin movie upload', {
+    userId,
+    messageId: msg.message_id,
+    fileType,
+    hasFileId: true,
+  });
+
   const title = extractVideoTitle(rawName, msg.caption);
   let storageMessageId: number | null;
   try {
@@ -86,12 +97,29 @@ adminHandlers.on(['message:video', 'message:document'], async (ctx, next) => {
     await ctx.reply(TEXTS.admin.draftIntake.backupFailed, { parse_mode: 'HTML' });
     return;
   }
-  const draft = await createDraftMovieFromBot({
-    fileId,
-    fileType,
-    title,
-    durationSec,
-    storageMessageId,
+  let draft: Awaited<ReturnType<typeof createDraftMovieFromBot>>;
+  try {
+    draft = await createDraftMovieFromBot({
+      fileId,
+      fileType,
+      title,
+      durationSec,
+      storageMessageId,
+    });
+  } catch (error) {
+    logger.error('Failed to persist admin movie draft', error, {
+      userId,
+      messageId: msg.message_id,
+      fileType,
+    });
+    await ctx.reply(TEXTS.admin.draftIntake.saveFailed, { parse_mode: 'HTML' });
+    return;
+  }
+  logger.info('Admin movie draft persisted', {
+    userId,
+    messageId: msg.message_id,
+    movieId: draft.id,
+    code: draft.code,
   });
 
   const keyboard = ctx.config.webappUrl
